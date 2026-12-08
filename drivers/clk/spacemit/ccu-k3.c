@@ -503,6 +503,8 @@ CCU_GATE_DEFINE(twsi4_bus_clk, CCU_PARENT_HW(apb_clk), APBC_TWSI4_CLK_RST, BIT(0
 CCU_GATE_DEFINE(twsi5_bus_clk, CCU_PARENT_HW(apb_clk), APBC_TWSI5_CLK_RST, BIT(0), 0);
 CCU_GATE_DEFINE(twsi6_bus_clk, CCU_PARENT_HW(apb_clk), APBC_TWSI6_CLK_RST, BIT(0), 0);
 CCU_GATE_DEFINE(twsi8_bus_clk, CCU_PARENT_HW(apb_clk), APBC_TWSI8_CLK_RST, BIT(0), 0);
+CCU_MUX_GATE_DEFINE(twsi3_clk, twsi_parents, APBC2_TWSI3_CLK_RST, 4, 3, BIT(1), 0);
+CCU_GATE_DEFINE(twsi3_bus_clk, CCU_PARENT_HW(apb_clk), APBC2_TWSI3_CLK_RST, BIT(0), 0);
 
 static const struct clk_parent_data timer_parents[] = {
 	CCU_PARENT_HW(pll1_d192_12p8),
@@ -1558,6 +1560,17 @@ static const struct spacemit_ccu_data k3_ccu_dciu_data = {
 	.num		= ARRAY_SIZE(k3_ccu_dciu_hws),
 };
 
+static struct clk_hw *k3_ccu_apbc2_hws[] = {
+	[5] = &twsi3_clk.common.hw,
+	[6] = &twsi3_bus_clk.common.hw,
+};
+
+static const struct spacemit_ccu_data k3_ccu_apbc2_data = {
+	.reset_name	= "k3-apbc2-reset",
+	.hws		= k3_ccu_apbc2_hws,
+	.num		= ARRAY_SIZE(k3_ccu_apbc2_hws),
+};
+
 static const struct of_device_id of_k3_ccu_match[] = {
 	{
 		.compatible	= "spacemit,k3-pll",
@@ -1578,6 +1591,10 @@ static const struct of_device_id of_k3_ccu_match[] = {
 	{
 		.compatible	= "spacemit,k3-syscon-dciu",
 		.data		= &k3_ccu_dciu_data,
+	},
+	{
+		.compatible	= "spacemit,k3-syscon-apbc2",
+		.data		= &k3_ccu_apbc2_data,
 	},
 	{ /* sentinel */ }
 };

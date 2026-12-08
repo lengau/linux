@@ -218,6 +218,15 @@ static const struct ccu_reset_controller_data k3_dciu_reset_data = {
 	.count		= ARRAY_SIZE(k3_dciu_resets),
 };
 
+static const struct ccu_reset_data k3_apbc2_resets[] = {
+	[2]	= RESET_DATA(APBC2_TWSI3_CLK_RST, BIT(2), 0),
+};
+
+static const struct ccu_reset_controller_data k3_apbc2_reset_data = {
+	.reset_data	= k3_apbc2_resets,
+	.count		= ARRAY_SIZE(k3_apbc2_resets),
+};
+
 #define K3_AUX_DEV_ID(_unit) \
 	{ \
 		.name = "spacemit_ccu.k3-" #_unit "-reset", \
@@ -229,6 +238,7 @@ static const struct auxiliary_device_id spacemit_k3_reset_ids[] = {
 	K3_AUX_DEV_ID(apbc),
 	K3_AUX_DEV_ID(apmu),
 	K3_AUX_DEV_ID(dciu),
+	K3_AUX_DEV_ID(apbc2),
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(auxiliary, spacemit_k3_reset_ids);
