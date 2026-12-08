@@ -528,7 +528,6 @@
 		#sound-dai-cells = <0>;
 		interrupt-parent = <&gpio>;
 		interrupts = <K3_GPIO(127) IRQ_TYPE_EDGE_RISING>;
-		spk-ctl-gpio = <&gpio K3_GPIO(119) GPIO_ACTIVE_HIGH>;
 		everest,mic1-src = [44];
 		everest,mic2-src = [66];
 		everest,jack-detect-inverted;
@@ -536,9 +535,22 @@
 };
 
 / {
+	speaker_amp: analog-amplifier {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&gpio K3_GPIO(119) GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "Speaker Amp";
+	};
+
 	sound-card {
 		compatible = "simple-audio-card";
 		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,aux-devs = <&speaker_amp>;
+		simple-audio-card,widgets = "Speaker", "Speaker";
+		simple-audio-card,routing =
+			"Speaker Amp INL", "HPOL",
+			"Speaker Amp INR", "HPOR",
+			"Speaker", "Speaker Amp OUTL",
+			"Speaker", "Speaker Amp OUTR";
 
 		simple-audio-card,dai-link@0 {
 			format = "i2s";
