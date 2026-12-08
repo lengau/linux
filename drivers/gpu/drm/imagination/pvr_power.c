@@ -13,6 +13,7 @@
 #include <drm/drm_print.h>
 #include <linux/cleanup.h>
 #include <linux/clk.h>
+#include <linux/io.h>
 #include <linux/interrupt.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -272,7 +273,25 @@ static int pvr_power_init_manual(struct pvr_device *pvr_dev)
 
 static int pvr_power_on_sequence_manual(struct pvr_device *pvr_dev)
 {
+	void __iomem *apmu;
 	int err;
+
+	/* Ensure K3 GPU power domain is enabled when RPMI reports it on at boot */
+	apmu = ioremap(0xd4282800, 0x100);
+	if (apmu) {
+		if (!(readl(apmu + 0xf0) & BIT(8))) {
+			u32 val = readl(apmu + 0xd0);
+
+			writel(val | BIT(0) | BIT(4), apmu + 0xd0);
+			udelay(300);
+			for (int i = 0; i < 10000; i++) {
+				if (readl(apmu + 0xf0) & BIT(8))
+					break;
+				udelay(5);
+			}
+		}
+		iounmap(apmu);
+	}
 
 	err = clk_prepare_enable(pvr_dev->core_clk);
 	if (err)
