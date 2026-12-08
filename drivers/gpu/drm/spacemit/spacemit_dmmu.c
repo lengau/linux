@@ -59,6 +59,8 @@ int spacemit_dmmu_map(struct drm_framebuffer *fb, struct dpu_mmu_tbl *mmu_tbl,
 	if (IS_ERR(sgt))
 		return PTR_ERR(sgt);
 
+	dma_sync_sgtable_for_device(fb->dev->dev, sgt, DMA_TO_DEVICE);
+
 	/* Every advertised format is single-planar */
 	tbu.ttb_pa[0] = mmu_tbl->pa;
 	tbu.tbu_va[0] = TBU_BASE_VA(tbu_id);
