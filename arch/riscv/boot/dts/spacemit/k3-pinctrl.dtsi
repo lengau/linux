@@ -901,6 +901,27 @@
 		};
 	};
 
+	i2c3_1_cfg: i2c3-1-cfg {
+		i2c3-1-pins {
+			pinmux = <K3_PADCONF(36, 4)>,
+				 <K3_PADCONF(37, 4)>;
+			bias-pull-up = <1>;
+			drive-strength = <25>;
+		};
+	};
+
+	sspa1_1_cfg: sspa1-1-cfg {
+		sspa1-1-pins {
+			pinmux = <K3_PADCONF(122, 2)>,
+				 <K3_PADCONF(123, 2)>,
+				 <K3_PADCONF(124, 2)>,
+				 <K3_PADCONF(125, 2)>,
+				 <K3_PADCONF(126, 2)>;
+			bias-pull-up = <1>;
+			drive-strength = <25>;
+		};
+	};
+
 	touchpad_int_cfg: touchpad-int-cfg {
 		touchpad-int-pins {
 			pinmux = <K3_PADCONF(26, 0)>;

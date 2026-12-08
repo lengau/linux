@@ -492,3 +492,52 @@
 &gpu {
 	status = "okay";
 };
+
+&pdma {
+	status = "okay";
+};
+
+&i2s1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sspa1_1_cfg>;
+	status = "okay";
+};
+
+&sec_i2c3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c3_1_cfg>;
+	status = "okay";
+
+	es8326: es8326@19 {
+		compatible = "everest,es8326";
+		reg = <0x19>;
+		#sound-dai-cells = <0>;
+		interrupt-parent = <&gpio>;
+		interrupts = <K3_GPIO(127) IRQ_TYPE_EDGE_RISING>;
+		spk-ctl-gpio = <&gpio K3_GPIO(119) GPIO_ACTIVE_HIGH>;
+		everest,mic1-src = [44];
+		everest,mic2-src = [66];
+		everest,jack-detect-inverted;
+	};
+};
+
+/ {
+	sound-card {
+		compatible = "simple-audio-card";
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,dai-link@0 {
+			format = "i2s";
+			frame-master = <&sound_cpu>;
+			bitclock-master = <&sound_cpu>;
+
+			sound_cpu: cpu {
+				sound-dai = <&i2s1>;
+			};
+
+			codec {
+				sound-dai = <&es8326>;
+			};
+		};
+	};
+};
