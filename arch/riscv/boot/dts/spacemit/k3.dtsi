@@ -5,6 +5,7 @@
  */
 
 #include <dt-bindings/clock/spacemit,k3-clocks.h>
+#include <dt-bindings/power/spacemit,k3-power.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/reset/spacemit,k3-resets.h>
 #include <dt-bindings/phy/phy.h>
@@ -2120,5 +2121,27 @@
 			lanes-per-direction = <2>;
 			status = "disabled";
 		};
+
+		gpu: gpu@cac00000 {
+			compatible = "spacemit,k3-gpu", "img,img-rogue";
+			reg = <0x0 0xcac00000 0x0 0x80000>;
+			interrupts = <75 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&syscon_apmu CLK_APMU_GPU>;
+			clock-names = "core";
+			resets = <&syscon_apmu RESET_APMU_GPU>;
+			reset-names = "core";
+			power-domains = <&pmu K3_PMDOMAIN_GPU>;
+			status = "disabled";
+		};
+	};
+	mpxy_mbox: mailbox {
+		compatible = "riscv,sbi-mpxy-mbox";
+		#mbox-cells = <2>;
+	};
+
+	pmu: power-controller {
+		compatible = "riscv,rpmi-device-power";
+		mboxes = <&mpxy_mbox 0x09 0x00>;
+		#power-domain-cells = <1>;
 	};
 };
