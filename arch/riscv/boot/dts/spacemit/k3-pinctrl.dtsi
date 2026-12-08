@@ -905,8 +905,9 @@
 		i2c3-1-pins {
 			pinmux = <K3_PADCONF(36, 4)>,
 				 <K3_PADCONF(37, 4)>;
-			bias-pull-up = <1>;
+			bias-pull-up;
 			drive-strength = <25>;
+			power-source = <3300>;
 		};
 	};
 
@@ -917,8 +918,9 @@
 				 <K3_PADCONF(124, 2)>,
 				 <K3_PADCONF(125, 2)>,
 				 <K3_PADCONF(126, 2)>;
-			bias-pull-up = <1>;
+			bias-pull-up;
 			drive-strength = <25>;
+			power-source = <3300>;
 		};
 	};
 
