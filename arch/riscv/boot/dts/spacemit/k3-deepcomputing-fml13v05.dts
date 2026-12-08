@@ -250,7 +250,7 @@
 	status = "okay";
 
 	pcie@0 {
-		vpcie3v3-supply = <&reg_aux_vcc3v3>;
+		vpcie3v3-supply = <&reg_wlan_3v3>;
 		phys = <&combophy 5 PHY_TYPE_PCIE>;
 	};
 };
@@ -470,4 +470,25 @@
 		MATRIX_KEY(0x0e, 0x0b, KEY_HOME)          /* Fn+Left */
 		>;
 	};
+};
+
+&i2c4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c4_2_cfg>;
+	status = "okay";
+
+	hid@2c {
+		compatible = "hid-over-i2c";
+		reg = <0x2c>;
+		hid-descr-addr = <0x20>;
+		post-power-on-delay-ms = <200>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touchpad_int_cfg>;
+		interrupt-parent = <&gpio>;
+		interrupts = <K3_GPIO(26) IRQ_TYPE_EDGE_FALLING>;
+	};
+};
+
+&gpu {
+	status = "okay";
 };

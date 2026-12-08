@@ -891,4 +891,21 @@
 			power-source = <1800>;
 		};
 	};
+
+	i2c4_2_cfg: i2c4-2-cfg {
+		i2c4-2-pins {
+			pinmux = <K3_PADCONF(50, 5)>,
+				 <K3_PADCONF(51, 5)>;
+			bias-pull-up = <1>;
+			drive-strength = <25>;
+		};
+	};
+
+	touchpad_int_cfg: touchpad-int-cfg {
+		touchpad-int-pins {
+			pinmux = <K3_PADCONF(26, 0)>;
+			bias-pull-up = <1>;
+			power-source = <3300>;
+		};
+	};
 };
