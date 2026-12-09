@@ -279,48 +279,44 @@ void saturn_hee_dpu_init(struct spacemit_crtc *a_crtc)
 	saturn_hee_irq_enable(a_crtc, true);
 }
 
-#define SATURN_WRITE_COMPOSER_LAYER(id_name) \
+#define SATURN_WRITE_COMPOSER_LAYER_N(layer_idx) \
 do {\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _colorkey_en,	\
-		  0, cl_cmp);					\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _blend_mode,	\
-		  blend_mode, cl_cmp);				\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _blend_sel,	\
-		  alpha_sel, cl_cmp);				\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _layer_alpha,	\
-		  alpha, cl_cmp);					\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _alpha_ratio,	\
-		  0, cl_cmp);					\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _area_left,	\
-		  crtc_x, cl_cmp);					\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _area_top,	\
-		  crtc_y, cl_cmp);					\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _area_right,	\
-		  crtc_x + crtc_w - 1, cl_cmp);			\
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _area_bottom,	\
-		  crtc_y + crtc_h - 1, cl_cmp);			\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), colorkey_en,	\
+		      0, cl_cmp);					\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), blend_mode,	\
+		      blend_mode, cl_cmp);				\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), blend_sel,	\
+		      alpha_sel, cl_cmp);				\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), layer_alpha,	\
+		      alpha, cl_cmp);					\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), alpha_ratio,	\
+		      0, cl_cmp);					\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), area_left,	\
+		      crtc_x, cl_cmp);					\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), area_top,	\
+		      crtc_y, cl_cmp);					\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), area_right,	\
+		      crtc_x + crtc_w - 1, cl_cmp);			\
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), area_bottom,	\
+		      crtc_y + crtc_h - 1, cl_cmp);			\
 	if (unlikely(solid_en)) { \
-		dpu_write(hwdev, CMPS_X_REG, base,				\
-			  layer ## id_name ## _solid_color_r,			\
-			  solid_r, cl_cmp);			\
-		dpu_write(hwdev, CMPS_X_REG, base,				\
-			  layer ## id_name ## _solid_color_g,			\
-			  solid_g, cl_cmp);			\
-		dpu_write(hwdev, CMPS_X_REG, base,				\
-			  layer ## id_name ## _solid_color_b,			\
-			  solid_b, cl_cmp);			\
-		dpu_write(hwdev, CMPS_X_REG, base,				\
-			  layer ## id_name ## _solid_color_a,			\
-			  solid_a, cl_cmp);			\
-		dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _solid_en,	\
-			  1, cl_cmp);				\
+		dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx),	\
+			      solid_color_r, solid_r, cl_cmp);		\
+		dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx),	\
+			      solid_color_g, solid_g, cl_cmp);		\
+		dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx),	\
+			      solid_color_b, solid_b, cl_cmp);		\
+		dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx),	\
+			      solid_color_a, solid_a, cl_cmp);		\
+		dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx),	\
+			      solid_en, 1, cl_cmp);			\
 	} else { \
-		dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _solid_en,	\
-			  0, cl_cmp);				\
-		dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _dma_id,	\
-			  rdma_id, cl_cmp);			\
+		dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx),	\
+			      solid_en, 0, cl_cmp);			\
+		dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx),	\
+			      dma_id, rdma_id, cl_cmp);		\
 	} \
-	dpu_write(hwdev, CMPS_X_REG, base, layer ## id_name ## _en, 1, cl_cmp); \
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, (layer_idx), en, 1, cl_cmp); \
 } while (0)
 
 static void saturn_write_fbcmem_regs(struct spacemit_hw_device *hwdev,
@@ -364,15 +360,15 @@ void saturn_hee_plane_update_hw_channel(struct drm_plane *plane)
 
 	trace_spacemit_plane_update_hw_channel("rdma_id", rdma_id);
 
-	src_w = state->src_w >> 16;
-	src_h = state->src_h >> 16;
-	src_x = state->src_x >> 16;
-	src_y = state->src_y >> 16;
+	src_w = drm_rect_width(&state->src) >> 16;
+	src_h = drm_rect_height(&state->src) >> 16;
+	src_x = state->src.x1 >> 16;
+	src_y = state->src.y1 >> 16;
 
-	crtc_w = state->crtc_w;
-	crtc_h = state->crtc_h;
-	crtc_x = state->crtc_x;
-	crtc_y = state->crtc_y;
+	crtc_w = drm_rect_width(&state->dst);
+	crtc_h = drm_rect_height(&state->dst);
+	crtc_x = state->dst.x1;
+	crtc_y = state->dst.y1;
 
 	drm_dbg(plane->dev, "crtc_x %u crtc_y %u\n", crtc_x, crtc_y);
 
@@ -454,7 +450,7 @@ void saturn_hee_plane_update_hw_channel(struct drm_plane *plane)
 	dpu_write(hwdev, CMPS_X_REG, base, dst_w, mode->hdisplay, cl_cmp);
 	dpu_write(hwdev, CMPS_X_REG, base, dst_h, mode->vdisplay, cl_cmp);
 
-	SATURN_WRITE_COMPOSER_LAYER(00);
+	SATURN_WRITE_COMPOSER_LAYER_N(1 - state->zpos);
 	cmdlist_regs_packing(crtc_to_cl(plane->state->crtc), CMDLIST_MOD_COMP,
 			     cl_cmp);
 	free_cmdlist_regs(cl_cmp);
@@ -470,9 +466,9 @@ void saturn_hee_plane_disable_hw_channel(struct drm_plane *plane,
 	struct spacemit_hw_device *hwdev = priv->hwdev;
 	struct cmdlist_regs *cl_cmp = NULL;
 
-	trace_spacemit_plane_disable_hw_channel(0, rdma_id);
+	trace_spacemit_plane_disable_hw_channel(old_state->zpos, rdma_id);
 	cl_cmp = alloc_cmdlist_regs(CMPS_X_REG);
-	dpu_write(hwdev, CMPS_X_REG, base, layer00_en, 0, cl_cmp);
+	dpu_write_arr(hwdev, CMPS_X_REG, base, layer_n, 1 - old_state->zpos, en, 0, cl_cmp);
 
 	cmdlist_regs_packing(crtc_to_cl(old_state->crtc), CMDLIST_MOD_COMP,
 			     cl_cmp);
@@ -749,6 +745,10 @@ void saturn_hee_cmdlist_fill_conf_row(struct cmdlist *cl, struct spacemit_hw_dev
 	/*
 	 * CRTC-level cmdlists live inside a crtc_state; only planes have one.
 	 */
+	if (cl->finalized)
+		return;
+	cl->finalized = true;
+
 	if (cl->type == CMDLIST_PLANE) {
 		spacemit_pstate = cl_to_spacemit_pstate(cl);
 		rch_id = spacemit_pstate->rdma_id;
@@ -774,7 +774,7 @@ void saturn_hee_cmdlist_fill_conf_row(struct cmdlist *cl, struct spacemit_hw_dev
 		if (cl->cmdlist_ch_y_other != CMDLIST_SENTINEL_POISON)
 			next_crtc_y = cl->cmdlist_ch_y_other;
 		else if (cl->next->type == CMDLIST_PLANE)
-			next_crtc_y = cl_to_spacemit_pstate(cl->next)->state.crtc_y;
+			next_crtc_y = cl_to_spacemit_pstate(cl->next)->state.dst.y1;
 		else
 			next_crtc_y = 0;
 		row->module_regs[0] = next_crtc_y;
@@ -786,7 +786,7 @@ void saturn_hee_cmdlist_fill_conf_row(struct cmdlist *cl, struct spacemit_hw_dev
 		if (cl->rch_start_cmps_y != CMDLIST_SENTINEL_POISON)
 			cur_crtc_y = cl->rch_start_cmps_y;
 		else
-			cur_crtc_y = cl_to_spacemit_pstate(cl)->state.crtc_y;
+			cur_crtc_y = cl_to_spacemit_pstate(cl)->state.dst.y1;
 		cur_crtc_h = cl_to_spacemit_pstate(cl)->state.crtc_h;
 		/* the cmdlist nodes don't belong to the same plane */
 		if (next_crtc_y != -1 && cl_to_spacemit_pstate(cl->next) != spacemit_pstate &&

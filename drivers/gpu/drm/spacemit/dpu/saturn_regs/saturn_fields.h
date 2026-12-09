@@ -99,6 +99,43 @@
 #define CMPS_X_REG__layer15_en_WORD	119
 #define CMPS_X_REG__layer15_en_MASK	GENMASK(0, 0)
 
+/*
+ * Composer layer N (0..15): each layer occupies 7 consecutive 32-bit words
+ * starting at word 8 (layer00 = words 8..14, layer01_en = word 21, etc.).
+ */
+#define CMPS_X_REG__layer_n__area_left_WORD(n)	(8 + (n) * 7)
+#define CMPS_X_REG__layer_n__area_left_MASK	GENMASK(15, 0)
+#define CMPS_X_REG__layer_n__area_right_WORD(n)	(8 + (n) * 7)
+#define CMPS_X_REG__layer_n__area_right_MASK	GENMASK(31, 16)
+#define CMPS_X_REG__layer_n__area_top_WORD(n)	(9 + (n) * 7)
+#define CMPS_X_REG__layer_n__area_top_MASK	GENMASK(15, 0)
+#define CMPS_X_REG__layer_n__area_bottom_WORD(n)	(9 + (n) * 7)
+#define CMPS_X_REG__layer_n__area_bottom_MASK	GENMASK(31, 16)
+#define CMPS_X_REG__layer_n__solid_color_r_WORD(n)	(10 + (n) * 7)
+#define CMPS_X_REG__layer_n__solid_color_r_MASK	GENMASK(9, 0)
+#define CMPS_X_REG__layer_n__solid_color_g_WORD(n)	(11 + (n) * 7)
+#define CMPS_X_REG__layer_n__solid_color_g_MASK	GENMASK(9, 0)
+#define CMPS_X_REG__layer_n__solid_color_b_WORD(n)	(12 + (n) * 7)
+#define CMPS_X_REG__layer_n__solid_color_b_MASK	GENMASK(9, 0)
+#define CMPS_X_REG__layer_n__solid_color_a_WORD(n)	(13 + (n) * 7)
+#define CMPS_X_REG__layer_n__solid_color_a_MASK	GENMASK(7, 0)
+#define CMPS_X_REG__layer_n__blend_mode_WORD(n)	(13 + (n) * 7)
+#define CMPS_X_REG__layer_n__blend_mode_MASK	GENMASK(15, 14)
+#define CMPS_X_REG__layer_n__colorkey_en_WORD(n)	(13 + (n) * 7)
+#define CMPS_X_REG__layer_n__colorkey_en_MASK	GENMASK(18, 18)
+#define CMPS_X_REG__layer_n__en_WORD(n)		(14 + (n) * 7)
+#define CMPS_X_REG__layer_n__en_MASK		GENMASK(0, 0)
+#define CMPS_X_REG__layer_n__blend_sel_WORD(n)	(14 + (n) * 7)
+#define CMPS_X_REG__layer_n__blend_sel_MASK	GENMASK(2, 1)
+#define CMPS_X_REG__layer_n__solid_en_WORD(n)	(14 + (n) * 7)
+#define CMPS_X_REG__layer_n__solid_en_MASK	GENMASK(3, 3)
+#define CMPS_X_REG__layer_n__dma_id_WORD(n)	(14 + (n) * 7)
+#define CMPS_X_REG__layer_n__dma_id_MASK		GENMASK(7, 4)
+#define CMPS_X_REG__layer_n__layer_alpha_WORD(n)	(14 + (n) * 7)
+#define CMPS_X_REG__layer_n__layer_alpha_MASK	GENMASK(15, 8)
+#define CMPS_X_REG__layer_n__alpha_ratio_WORD(n)	(14 + (n) * 7)
+#define CMPS_X_REG__layer_n__alpha_ratio_MASK	GENMASK(23, 16)
+
 /* DMA_TOP_REG: 25 x 32-bit registers */
 #define DMA_TOP_REG__NWORDS	25
 #define DMA_TOP_REG__image_rr_ratio_WORD	1

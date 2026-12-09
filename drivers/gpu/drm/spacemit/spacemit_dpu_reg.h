@@ -96,6 +96,18 @@ do {									\
 
 #define dpu_write(...) _dpu_write_reg(__VA_ARGS__, NULL)
 
+#define _dpu_write_reg_arr(hwdev, module_name, module_base, arr, i, field, data, cl_regs, ...) \
+do {									\
+	if ((cl_regs) != NULL)						\
+		cmdlist_write_reg_arr(hwdev, module_name, module_base,	\
+				      arr, i, field, data, cl_regs);	\
+	else								\
+		dpu_write_reg_arr(hwdev, module_name, module_base,	\
+				  arr, i, field, data);			\
+} while (0)
+
+#define dpu_write_arr(...) _dpu_write_reg_arr(__VA_ARGS__, NULL)
+
 /* Unified CPU/cmdlist raw-word write (the value32[] call sites). */
 #define dpu_write_word(hwdev, module_base, word, data, cl_regs)	\
 do {									\

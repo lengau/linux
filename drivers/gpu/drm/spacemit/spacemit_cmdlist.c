@@ -102,7 +102,7 @@ void cmdlist_regs_packing(struct cmdlist *cl, enum cmdlist_mode_type mod,
 
 		drm_dbg(a_crtc->crtc.dev, "rch_id = %d, ch_y = %u\n",
 			spacemit_pstate->rdma_id,
-			spacemit_pstate->state.crtc_y);
+			spacemit_pstate->state.dst.y1);
 	} else if (cl->type == CMDLIST_CRTC) {
 		struct spacemit_crtc_state *spacemit_cstate =
 				cl_to_spacemit_cstate(cl);
@@ -187,8 +187,8 @@ void cmdlist_sort_by_group(struct drm_crtc *crtc)
 			p = priv->cmdlist_groups[rdma_id];
 			prev = NULL;
 			while (p) {
-				if (cl_to_spacemit_pstate(p)->state.crtc_y <
-				    spacemit_pstate->state.crtc_y) {
+				if (cl_to_spacemit_pstate(p)->state.dst.y1 <
+				    spacemit_pstate->state.dst.y1) {
 					prev = p;
 					p = p->next;
 				} else {
@@ -238,7 +238,7 @@ void cmdlist_atomic_commit(struct drm_crtc *crtc,
 				cmdlist_dump_node(cur_cl);
 				cur_cl = cur_cl->next;
 			}
-			chy = cl_to_spacemit_pstate(first_cl)->state.crtc_y;
+			chy = cl_to_spacemit_pstate(first_cl)->state.dst.y1;
 			addrl = (lower_32_bits(priv->cmdlist_groups[i]->pa) &
 				 CMDLIST_ADDRL_ALIGN_MASK) >> CMDLIST_ADDRL_ALIGN_BITS;
 

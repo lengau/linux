@@ -38,7 +38,7 @@ int saturn_cal_layer_fbcmem_size(struct drm_plane *plane,
 {
 	struct spacemit_plane_state *pstate = to_spacemit_plane_state(state);
 	u32 drm_4cc_fmt = pstate->state.fb->format->format;
-	u32 crop_w = pstate->state.src_w >> 16;
+	u32 crop_w = drm_rect_width(&pstate->state.src) >> 16;
 
 	/* Only linear sizing: the compressed path is not exposed. */
 	return get_raw_data_plane_rdma_mem_size(drm_4cc_fmt, crop_w,

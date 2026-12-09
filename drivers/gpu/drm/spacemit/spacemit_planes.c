@@ -73,24 +73,12 @@ static int spacemit_plane_atomic_check(struct drm_plane *plane,
 	a_crtc = to_spacemit_crtc(state->crtc);
 	trace_spacemit_plane_atomic_check(a_crtc->dev_id);
 
-	src_x = state->src_x >> 16;
-	src_y = state->src_y >> 16;
-	src_w = state->src_w >> 16;
-	src_h = state->src_h >> 16;
-	crtc_w = state->crtc_w;
-	crtc_h = state->crtc_h;
-
-	/* The programming paths use the raw rectangles, so refuse to clip. */
-	if ((state->src.x1 >> 16) != src_x || (state->src.y1 >> 16) != src_y ||
-	    (drm_rect_width(&state->src) >> 16) != src_w ||
-	    (drm_rect_height(&state->src) >> 16) != src_h ||
-	    state->dst.x1 != state->crtc_x || state->dst.y1 != state->crtc_y ||
-	    drm_rect_width(&state->dst) != crtc_w ||
-	    drm_rect_height(&state->dst) != crtc_h) {
-		drm_dbg_kms(plane->dev,
-			    "clipped plane rectangles not supported\n");
-		return -EINVAL;
-	}
+	src_x = state->src.x1 >> 16;
+	src_y = state->src.y1 >> 16;
+	src_w = drm_rect_width(&state->src) >> 16;
+	src_h = drm_rect_height(&state->src) >> 16;
+	crtc_w = drm_rect_width(&state->dst);
+	crtc_h = drm_rect_height(&state->dst);
 
 	/* One-dimensional sources are invalid (only 0x0 = constant fill) */
 	if ((src_w == 0) != (src_h == 0)) {
@@ -309,7 +297,8 @@ static const struct drm_plane_funcs spacemit_plane_funcs = {
 };
 
 struct drm_plane *spacemit_plane_init(struct drm_device *drm,
-				      struct spacemit_crtc *a_crtc)
+				      struct spacemit_crtc *a_crtc,
+				      enum drm_plane_type type)
 {
 	struct spacemit_plane *p = NULL;
 	int err, j;
@@ -353,22 +342,30 @@ struct drm_plane *spacemit_plane_init(struct drm_device *drm,
 		return ERR_PTR(-ENOMEM);
 	}
 
-	for (j = 0; j < n_formats; j++)
-		formats[j] = hwdev->formats[j].format;
+	if (type == DRM_PLANE_TYPE_CURSOR) {
+		formats[0] = DRM_FORMAT_ARGB8888;
+		n_formats = 1;
+	} else {
+		for (j = 0; j < n_formats; j++)
+			formats[j] = hwdev->formats[j].format;
+	}
 
 	err = drm_universal_plane_init(drm, &p->plane, plane_crtc_mask,
 				       &spacemit_plane_funcs, formats,
 				       n_formats, supported_format_modifiers,
-				       DRM_PLANE_TYPE_PRIMARY, NULL);
+				       type, NULL);
 	kfree(formats);
 	if (err) {
-		drm_err(drm, "failed to init primary plane\n");
+		drm_err(drm, "failed to init %s plane\n",
+			type == DRM_PLANE_TYPE_CURSOR ? "cursor" : "primary");
 		return ERR_PTR(err);
 	}
 
 	drm_plane_helper_add(&p->plane, &spacemit_plane_helper_funcs);
 
 	spacemit_plane_create_properties(p);
+	drm_plane_create_zpos_immutable_property(&p->plane,
+						 type == DRM_PLANE_TYPE_CURSOR ? 1 : 0);
 
 	p->hwdev = hwdev;
 
