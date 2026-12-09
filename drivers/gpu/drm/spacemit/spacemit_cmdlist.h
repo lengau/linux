@@ -45,6 +45,7 @@ enum cmdlist_type {
  */
 struct cmdlist {
 	u16 nod_len;
+	bool finalized;
 	u32 size;
 	u32 mode_mask;
 	void *va;
@@ -110,6 +111,22 @@ do { \
 	} \
 	__words[__w] &= ~dpu_field_mask(module_name, field); \
 	__words[__w] |= FIELD_PREP(dpu_field_mask(module_name, field), \
+				   (u32)(data)); \
+} while (0)
+
+
+#define cmdlist_write_reg_arr(hwdev, module_name, module_base, arr, i, field, data, cl_regs) \
+do { \
+	struct cmdlist_regs *cl_p = (cl_regs); \
+	u32 *__words = cl_p->module; \
+	const unsigned int __w = module_name##__##arr##__##field##_WORD(i); \
+	if (cl_p->flags[__w] == 0) { \
+		__words[__w] = readl((hwdev)->base + (module_base) + 4 * __w); \
+		cl_p->base = (module_base); \
+		cl_p->flags[__w] = 1; \
+	} \
+	__words[__w] &= ~module_name##__##arr##__##field##_MASK; \
+	__words[__w] |= FIELD_PREP(module_name##__##arr##__##field##_MASK, \
 				   (u32)(data)); \
 } while (0)
 
