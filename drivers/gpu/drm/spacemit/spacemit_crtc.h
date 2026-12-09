@@ -180,7 +180,8 @@ struct spacemit_crtc_state {
 	container_of(x, struct spacemit_crtc_state, base)
 
 struct drm_plane *spacemit_plane_init(struct drm_device *drm,
-				      struct spacemit_crtc *a_crtc);
+				      struct spacemit_crtc *a_crtc,
+				      enum drm_plane_type type);
 
 struct spacemit_plane_state;
 struct spacemit_crtc;

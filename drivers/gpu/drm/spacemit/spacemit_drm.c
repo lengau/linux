@@ -68,6 +68,8 @@ int spacemit_drm_mode_config_init(struct drm_device *drm)
 	/* K3 user manual: each DPU scans out at most 3840x2160@60 */
 	drm->mode_config.max_width = 3840;
 	drm->mode_config.max_height = 2160;
+	drm->mode_config.cursor_width = 64;
+	drm->mode_config.cursor_height = 64;
 
 	drm->mode_config.funcs = &spacemit_drm_mode_config_funcs;
 	drm->mode_config.helper_private = &spacemit_drm_mode_config_helper;

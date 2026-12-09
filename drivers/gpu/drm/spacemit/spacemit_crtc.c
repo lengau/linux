@@ -343,7 +343,8 @@ static void spacemit_crtc_put_port(struct drm_device *drm, void *port)
 }
 
 static int spacemit_crtc_bind_init(struct drm_device *drm, struct drm_crtc *crtc,
-				   struct drm_plane *primary, struct device_node *port)
+				   struct drm_plane *primary,
+				   struct drm_plane *cursor, struct device_node *port)
 {
 	int err;
 
@@ -356,7 +357,7 @@ static int spacemit_crtc_bind_init(struct drm_device *drm, struct drm_crtc *crtc
 	if (err)
 		return err;
 
-	err = drm_crtc_init_with_planes(drm, crtc, primary, NULL,
+	err = drm_crtc_init_with_planes(drm, crtc, primary, cursor,
 					&spacemit_crtc_funcs, NULL);
 	if (err) {
 		drm_err(drm, "failed to init crtc\n");
@@ -494,7 +495,7 @@ static int spacemit_drm_master_bind(struct device *dev)
 	struct device_node *np = dev->of_node;
 	struct device_node *ports = NULL, *port = NULL;
 	struct spacemit_crtc *a_crtc;
-	struct drm_plane *plane;
+	struct drm_plane *plane, *cursor;
 	struct spacemit_kms *kms;
 	struct drm_device *drm;
 	int ret;
@@ -541,9 +542,15 @@ static int spacemit_drm_master_bind(struct device *dev)
 
 	timer_setup(&a_crtc->cfg_rdy_timer, spacemit_cfg_rdy_timer_handler, 0);
 
-	plane = spacemit_plane_init(drm, a_crtc);
+	plane = spacemit_plane_init(drm, a_crtc, DRM_PLANE_TYPE_PRIMARY);
 	if (IS_ERR(plane)) {
 		ret = PTR_ERR(plane);
+		goto err_dc;
+	}
+
+	cursor = spacemit_plane_init(drm, a_crtc, DRM_PLANE_TYPE_CURSOR);
+	if (IS_ERR(cursor)) {
+		ret = PTR_ERR(cursor);
 		goto err_dc;
 	}
 
@@ -561,7 +568,7 @@ static int spacemit_drm_master_bind(struct device *dev)
 		goto err_ports_put;
 	}
 
-	ret = spacemit_crtc_bind_init(drm, &a_crtc->crtc, plane, port);
+	ret = spacemit_crtc_bind_init(drm, &a_crtc->crtc, plane, cursor, port);
 	of_node_put(port);
 	of_node_put(ports);
 	port = NULL;
