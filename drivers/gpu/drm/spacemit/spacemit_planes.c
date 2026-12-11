@@ -14,6 +14,7 @@
 #include <drm/drm_plane.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_plane_helper.h>
+#include <drm/drm_gem_atomic_helper.h>
 #include <drm/drm_color_mgmt.h>
 #include <drm/drm_gem.h>
 #include <linux/component.h>
@@ -282,6 +283,7 @@ static void spacemit_plane_create_properties(struct spacemit_plane *p)
 }
 
 static const struct drm_plane_helper_funcs spacemit_plane_helper_funcs = {
+	.prepare_fb = drm_gem_plane_helper_prepare_fb,
 	.atomic_check = spacemit_plane_atomic_check,
 	.atomic_update = spacemit_plane_atomic_update,
 	.atomic_disable = spacemit_plane_atomic_disable,
