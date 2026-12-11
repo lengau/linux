@@ -1577,8 +1577,12 @@ static int spacemit_dp_bridge_atomic_check(struct drm_bridge *bridge,
 	u32 req_bw;
 	int i;
 
-	/* A single output bus format, see ->atomic_get_output_bus_fmts(). */
-	st->color_format = SOC_VIDEO_RGB_8BIT;
+	if (conn_state->max_bpc == 6)
+		st->color_format = SOC_VIDEO_RGB_6BIT;
+	else if (conn_state->max_bpc >= 10)
+		st->color_format = SOC_VIDEO_RGB_10BIT;
+	else
+		st->color_format = SOC_VIDEO_RGB_8BIT;
 	bpp = spacemit_dp_get_bpp(dp, st->color_format);
 	req_bw = spacemit_dp_calc_required_bw(mode, bpp);
 
@@ -2106,6 +2110,21 @@ static int spacemit_dp_bind(struct device *dev, struct device *master,
 	}
 
 	drm_connector_attach_encoder(dp->connector, &dp->encoder);
+
+	/*
+	 * drm_connector_attach_max_bpc_property() requires connector->state.
+	 */
+	if (!dp->connector->state) {
+		if (dp->connector->funcs->atomic_create_state)
+			dp->connector->state =
+				dp->connector->funcs->atomic_create_state(dp->connector);
+		else if (dp->connector->funcs->reset)
+			dp->connector->funcs->reset(dp->connector);
+	}
+	if (!IS_ERR_OR_NULL(dp->connector->state))
+		drm_connector_attach_max_bpc_property(dp->connector, 6, 10);
+	else
+		dp->connector->state = NULL;
 
 	ret = spacemit_dp_dev_init(dp);
 	if (ret)
