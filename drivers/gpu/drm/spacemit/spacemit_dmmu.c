@@ -55,11 +55,20 @@ int spacemit_dmmu_map(struct drm_framebuffer *fb, struct dpu_mmu_tbl *mmu_tbl,
 	struct tbu_instance tbu = { };
 	u32 val;
 
-	sgt = drm_gem_shmem_get_pages_sgt(to_drm_gem_shmem_obj(fb->obj[0]));
-	if (IS_ERR(sgt))
-		return PTR_ERR(sgt);
+	struct drm_gem_object *obj = fb->obj[0];
+	struct drm_gem_shmem_object *shmem = to_drm_gem_shmem_obj(obj);
 
-	dma_sync_sgtable_for_device(fb->dev->dev, sgt, DMA_TO_DEVICE);
+	if (drm_gem_is_imported(obj)) {
+		sgt = shmem->sgt;
+		if (!sgt)
+			return -EINVAL;
+	} else {
+		sgt = drm_gem_shmem_get_pages_sgt(shmem);
+		if (IS_ERR(sgt))
+			return PTR_ERR(sgt);
+
+		dma_sync_sgtable_for_device(fb->dev->dev, sgt, DMA_TO_DEVICE);
+	}
 
 	/* Every advertised format is single-planar */
 	tbu.ttb_pa[0] = mmu_tbl->pa;
