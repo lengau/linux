@@ -83,7 +83,8 @@ struct drm_driver spacemit_drm_drv = {
 	.driver_features = DRIVER_GEM | DRIVER_MODESET | DRIVER_ATOMIC,
 	.fops = &spacemit_drm_fops,
 
-	DRM_GEM_SHMEM_DRIVER_OPS,
+	.gem_prime_import_sg_table = drm_gem_shmem_prime_import_sg_table,
+	.dumb_create = drm_gem_shmem_dumb_create,
 	DRM_FBDEV_SHMEM_DRIVER_OPS,
 
 	.name		= DRIVER_NAME,
