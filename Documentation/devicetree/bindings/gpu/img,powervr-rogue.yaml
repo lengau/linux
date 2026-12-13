@@ -78,6 +78,8 @@ properties:
   interrupts:
     maxItems: 1
 
+  operating-points-v2: true
+
   power-domains:
     minItems: 1
     maxItems: 2
