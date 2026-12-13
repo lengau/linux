@@ -35,6 +35,7 @@ struct clk;
 
 /* Forward declaration from <linux/firmware.h>. */
 struct firmware;
+struct pvr_devfreq;
 
 /* Forward declaration from <linux/pwrseq/consumer.h> */
 struct pwrseq_desc;
@@ -147,6 +148,11 @@ struct pvr_device {
 	 * Interface (MEMIF). If present, this needs to be enabled/disabled together with @core_clk.
 	 */
 	struct clk *mem_clk;
+
+	/**
+	 * @devfreq: GPU frequency scaling state.
+	 */
+	struct pvr_devfreq *devfreq;
 
 	/**
 	 * @power: Optional power domain devices.

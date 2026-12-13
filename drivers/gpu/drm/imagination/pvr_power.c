@@ -5,6 +5,7 @@
 #include "pvr_fw.h"
 #include "pvr_fw_startstop.h"
 #include "pvr_power.h"
+#include "pvr_devfreq.h"
 #include "pvr_queue.h"
 #include "pvr_rogue_fwif.h"
 
@@ -398,10 +399,17 @@ pvr_power_device_suspend(struct device *dev)
 	if (!drm_dev_enter(drm_dev, &idx))
 		return -EIO;
 
+	pvr_devfreq_suspend(pvr_dev);
+
 	if (READ_ONCE(pvr_dev->fw_dev.initialised)) {
 		err = pvr_power_fw_disable(pvr_dev, false, true);
-		if (err)
+		if (err) {
+			/* Roll the devfreq suspension back so the PM state
+			 * stays consistent with the GPU staying powered on.
+			 */
+			pvr_devfreq_resume(pvr_dev);
 			goto err_drm_dev_exit;
+		}
 	}
 
 	err = pvr_dev->device_data->pwr_ops->power_off(pvr_dev);
@@ -433,6 +441,12 @@ pvr_power_device_resume(struct device *dev)
 		if (err)
 			goto err_power_off;
 	}
+
+	/* Resume devfreq only once the GPU is up and the firmware has booted:
+	 * a FW boot failure powers the GPU back off and would otherwise leave
+	 * the devfreq thread polling a powered-off device.
+	 */
+	pvr_devfreq_resume(pvr_dev);
 
 	drm_dev_exit(idx);
 
@@ -547,6 +561,11 @@ pvr_power_reset(struct pvr_device *pvr_dev, bool hard_reset)
 		goto err_up_write;
 	}
 
+	/* Park devfreq across the entire reset so it cannot poll or scale
+	 * clocks while the firmware and queues are quiesced.
+	 */
+	pvr_devfreq_suspend(pvr_dev);
+
 	/* Disable IRQs for the duration of the reset. */
 	if (hard_reset) {
 		disable_irq(pvr_dev->irq);
@@ -602,6 +621,8 @@ pvr_power_reset(struct pvr_device *pvr_dev, bool hard_reset)
 
 	if (queues_disabled)
 		pvr_queue_device_post_reset(pvr_dev);
+
+	pvr_devfreq_resume(pvr_dev);
 
 	enable_irq(pvr_dev->irq);
 
