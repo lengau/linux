@@ -2,6 +2,7 @@
 /* Copyright (c) 2023 Imagination Technologies Ltd. */
 
 #include "pvr_device.h"
+#include "pvr_devfreq.h"
 #include "pvr_device_info.h"
 
 #include "pvr_fw.h"
@@ -742,6 +743,10 @@ pvr_device_init(struct pvr_device *pvr_dev)
 
 	/* Enable and initialize clocks required for the device to operate. */
 	err = pvr_device_clk_init(pvr_dev);
+	if (err)
+		return err;
+
+	err = pvr_devfreq_init(pvr_dev);
 	if (err)
 		return err;
 

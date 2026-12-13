@@ -11,6 +11,8 @@
 #include "pvr_drv.h"
 #include "pvr_job.h"
 #include "pvr_queue.h"
+
+#include "pvr_devfreq.h"
 #include "pvr_trace.h"
 #include "pvr_vm.h"
 
@@ -634,6 +636,14 @@ static void pvr_queue_update_active_state_locked(struct pvr_queue *queue)
 		list_move_tail(&queue->node, &pvr_dev->queues.idle);
 	else
 		list_move_tail(&queue->node, &pvr_dev->queues.active);
+
+	/* The GPU is busy iff any queue has jobs in flight. Track this for
+	 * devfreq utilization accounting.
+	 */
+	if (list_empty(&pvr_dev->queues.active))
+		pvr_devfreq_record_idle(pvr_dev);
+	else
+		pvr_devfreq_record_busy(pvr_dev);
 }
 
 /**
