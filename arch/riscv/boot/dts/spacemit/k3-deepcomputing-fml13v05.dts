@@ -524,6 +524,10 @@
 	status = "okay";
 };
 
+&vpu {
+	status = "okay";
+};
+
 &pdma {
 	status = "okay";
 };
