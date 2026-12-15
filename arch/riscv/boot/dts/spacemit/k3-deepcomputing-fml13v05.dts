@@ -545,12 +545,17 @@
 		compatible = "simple-audio-card";
 		simple-audio-card,mclk-fs = <256>;
 		simple-audio-card,aux-devs = <&speaker_amp>;
-		simple-audio-card,widgets = "Speaker", "Speaker";
+		simple-audio-card,pin-switches = "Speaker";
+		simple-audio-card,widgets =
+			"Speaker", "Speaker",
+			"Headphone", "Headphone";
 		simple-audio-card,routing =
 			"Speaker Amp INL", "HPOL",
 			"Speaker Amp INR", "HPOR",
 			"Speaker", "Speaker Amp OUTL",
-			"Speaker", "Speaker Amp OUTR";
+			"Speaker", "Speaker Amp OUTR",
+			"Headphone", "HPOL",
+			"Headphone", "HPOR";
 
 		simple-audio-card,dai-link@0 {
 			format = "i2s";

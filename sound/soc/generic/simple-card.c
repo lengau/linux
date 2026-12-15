@@ -13,6 +13,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/string.h>
+#include <sound/jack.h>
 #include <sound/simple_card_utils.h>
 #include <sound/soc.h>
 #include <sound/soc-dai.h>
@@ -648,6 +649,34 @@ static int simple_get_dais_count(struct simple_util_priv *priv,
 				    simple_count_dpcm);
 }
 
+static int simple_codec_hp_jack_notify(struct notifier_block *nb,
+				       unsigned long status, void *data)
+{
+	struct snd_soc_jack *jack = data;
+	struct snd_soc_dapm_context *dapm = snd_soc_card_to_dapm(jack->card);
+
+	if (status & SND_JACK_HEADPHONE)
+		snd_soc_dapm_disable_pin(dapm, "Speaker");
+	else
+		snd_soc_dapm_enable_pin(dapm, "Speaker");
+
+	snd_soc_dapm_sync(dapm);
+
+	return 0;
+}
+
+struct simple_codec_hp_jack_nb {
+	struct snd_soc_jack *jack;
+	struct notifier_block nb;
+};
+
+static void simple_hp_jack_unreg(void *data)
+{
+	struct simple_codec_hp_jack_nb *jack_nb = data;
+
+	snd_soc_jack_notifier_unregister(jack_nb->jack, &jack_nb->nb);
+}
+
 static int simple_soc_probe(struct snd_soc_card *card)
 {
 	struct simple_util_priv *priv = snd_soc_card_get_drvdata(card);
@@ -662,6 +691,80 @@ static int simple_soc_probe(struct snd_soc_card *card)
 		goto end;
 
 	ret = simple_util_init_aux_jacks(card, PREFIX);
+	if (ret < 0)
+		goto end;
+
+	/*
+	 * Create a fallback Headphone Jack for DAI-link codecs that implement
+	 * set_jack() when no hp-det-gpio is configured in DT, and mute any
+	 * Speaker pin while headphones are plugged in.
+	 */
+	if (!priv->hp_jack.jack.jack) {
+		struct snd_soc_pcm_runtime *rtd;
+		struct snd_soc_component *component;
+		int i;
+
+		for_each_card_rtds(card, rtd) {
+			for_each_rtd_components(rtd, i, component) {
+				struct snd_soc_jack_pin *pin = NULL;
+				struct snd_soc_dapm_widget *w;
+				bool has_hp = false, has_spk = false;
+
+				if (!component->driver->set_jack)
+					continue;
+
+				for_each_card_widgets(card, w) {
+					if (!strcmp(w->name, "Headphone"))
+						has_hp = true;
+					else if (!strcmp(w->name, "Speaker"))
+						has_spk = true;
+				}
+				if (has_hp) {
+					pin = devm_kzalloc(card->dev, sizeof(*pin), GFP_KERNEL);
+					if (!pin) {
+						ret = -ENOMEM;
+						goto end;
+					}
+					pin->pin = "Headphone";
+					pin->mask = SND_JACK_HEADPHONE;
+				}
+
+				ret = snd_soc_card_jack_new_pins(card, "Headphone Jack",
+								 SND_JACK_HEADSET,
+								 &priv->hp_jack.jack,
+								 pin, pin ? 1 : 0);
+				if (ret)
+					goto end;
+
+				if (has_spk) {
+					struct simple_codec_hp_jack_nb *jack_nb;
+
+					jack_nb = devm_kzalloc(card->dev, sizeof(*jack_nb),
+							       GFP_KERNEL);
+					if (!jack_nb) {
+						ret = -ENOMEM;
+						goto end;
+					}
+					jack_nb->jack = &priv->hp_jack.jack;
+					jack_nb->nb.notifier_call = simple_codec_hp_jack_notify;
+					snd_soc_jack_notifier_register(jack_nb->jack,
+								       &jack_nb->nb);
+					ret = devm_add_action_or_reset(card->dev,
+								       simple_hp_jack_unreg,
+								       jack_nb);
+					if (ret)
+						goto end;
+				}
+
+				ret = snd_soc_component_set_jack(component,
+								   &priv->hp_jack.jack, NULL);
+				if (ret && ret != -ENOTSUPP)
+					goto end;
+				ret = 0;
+				goto end;
+			}
+		}
+	}
 end:
 	return simple_ret(priv, ret);
 }
