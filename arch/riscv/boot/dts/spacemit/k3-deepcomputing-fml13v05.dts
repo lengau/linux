@@ -53,6 +53,19 @@
 		regulator-always-on;
 	};
 
+	reg_cam_dmic: regulator-cam-dmic {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_cam_dmic";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio K3_GPIO(100) GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_dmic_cfg>;
+	};
+
 	rfkill-pcie-wlan {
 		compatible = "rfkill-gpio";
 		label = "rfkill-pcie-wlan";
@@ -545,12 +558,17 @@
 		compatible = "simple-audio-card";
 		simple-audio-card,mclk-fs = <256>;
 		simple-audio-card,aux-devs = <&speaker_amp>;
-		simple-audio-card,widgets = "Speaker", "Speaker";
+		simple-audio-card,pin-switches = "Speaker";
+		simple-audio-card,widgets =
+			"Speaker", "Speaker",
+			"Headphone", "Headphone";
 		simple-audio-card,routing =
 			"Speaker Amp INL", "HPOL",
 			"Speaker Amp INR", "HPOR",
 			"Speaker", "Speaker Amp OUTL",
-			"Speaker", "Speaker Amp OUTR";
+			"Speaker", "Speaker Amp OUTR",
+			"Headphone", "HPOL",
+			"Headphone", "HPOR";
 
 		simple-audio-card,dai-link@0 {
 			format = "i2s";
@@ -564,6 +582,17 @@
 			codec {
 				sound-dai = <&es8326>;
 			};
+		};
+	};
+};
+
+&pinctrl {
+	cam_dmic_cfg: cam-dmic-cfg {
+		cam-dmic-pins {
+			pinmux = <K3_PADCONF(100, 0)>;
+			bias-pull-up;
+			drive-strength = <33>;
+			power-source = <3300>;
 		};
 	};
 };

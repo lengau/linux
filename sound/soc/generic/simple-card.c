@@ -1,3 +1,4 @@
+#include <sound/jack.h>
 // SPDX-License-Identifier: GPL-2.0
 //
 // ASoC simple sound card support
@@ -648,6 +649,24 @@ static int simple_get_dais_count(struct simple_util_priv *priv,
 				    simple_count_dpcm);
 }
 
+static int simple_codec_hp_jack_notify(struct notifier_block *nb,
+				       unsigned long status, void *data)
+{
+	struct snd_soc_jack *jack = data;
+	struct snd_soc_dapm_context *dapm = snd_soc_card_to_dapm(jack->card);
+
+	if (status & SND_JACK_HEADPHONE)
+		snd_soc_dapm_disable_pin(dapm, "Speaker");
+	else
+		snd_soc_dapm_enable_pin(dapm, "Speaker");
+
+	return 0;
+}
+
+static struct notifier_block simple_codec_hp_jack_nb = {
+	.notifier_call = simple_codec_hp_jack_notify,
+};
+
 static int simple_soc_probe(struct snd_soc_card *card)
 {
 	struct simple_util_priv *priv = snd_soc_card_get_drvdata(card);
@@ -662,6 +681,58 @@ static int simple_soc_probe(struct snd_soc_card *card)
 		goto end;
 
 	ret = simple_util_init_aux_jacks(card, PREFIX);
+	if (ret < 0)
+		goto end;
+
+	if (!priv->hp_jack.jack.jack) {
+		struct snd_soc_pcm_runtime *rtd;
+		struct snd_soc_component *component;
+		int i;
+
+		for_each_card_rtds(card, rtd) {
+			for_each_rtd_components(rtd, i, component) {
+				struct snd_soc_jack_pin *pin = NULL;
+				struct snd_soc_dapm_widget *w;
+				bool has_hp = false, has_spk = false;
+
+				if (!component->driver->set_jack)
+					continue;
+
+				for_each_card_widgets(card, w) {
+					if (!strcmp(w->name, "Headphone"))
+						has_hp = true;
+					else if (!strcmp(w->name, "Speaker"))
+						has_spk = true;
+				}
+				if (has_hp) {
+					pin = devm_kzalloc(card->dev, sizeof(*pin), GFP_KERNEL);
+					if (!pin) {
+						ret = -ENOMEM;
+						goto end;
+					}
+					pin->pin = "Headphone";
+					pin->mask = SND_JACK_HEADPHONE;
+				}
+
+				ret = snd_soc_card_jack_new_pins(card, "Headphone Jack",
+								 SND_JACK_HEADSET,
+								 &priv->hp_jack.jack,
+								 pin, pin ? 1 : 0);
+				if (ret)
+					goto end;
+
+				if (has_spk)
+					snd_soc_jack_notifier_register(&priv->hp_jack.jack,
+								       &simple_codec_hp_jack_nb);
+
+				ret = snd_soc_component_set_jack(component, &priv->hp_jack.jack, NULL);
+				if (ret && ret != -ENOTSUPP)
+					goto end;
+				ret = 0;
+				goto end;
+			}
+		}
+	}
 end:
 	return simple_ret(priv, ret);
 }
