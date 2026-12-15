@@ -53,6 +53,23 @@
 		regulator-always-on;
 	};
 
+	/*
+	 * Pad 100 / GPIO 100 drives the 3.3 V camera/DMIC enable rail and needs
+	 * explicit pinctrl for GPIO muxing and 3.3 V IO domain configuration.
+	 */
+	reg_cam_dmic: regulator-cam-dmic {
+		compatible = "regulator-fixed";
+		regulator-name = "CAM_DMIC_3V3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio K3_GPIO(100) GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_dmic_cfg>;
+	};
+
 	rfkill-pcie-wlan {
 		compatible = "rfkill-gpio";
 		label = "rfkill-pcie-wlan";
@@ -564,6 +581,18 @@
 			codec {
 				sound-dai = <&es8326>;
 			};
+		};
+	};
+};
+
+&pinctrl {
+	/* Pad 100 / GPIO 100: GPIO mux + 3.3 V IO domain for camera/DMIC enable */
+	cam_dmic_cfg: cam-dmic-cfg {
+		cam-dmic-pins {
+			pinmux = <K3_PADCONF(100, 0)>;
+			bias-pull-up = <0>;
+			drive-strength = <33>;
+			power-source = <3300>;
 		};
 	};
 };
