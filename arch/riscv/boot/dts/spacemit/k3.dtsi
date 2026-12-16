@@ -29,6 +29,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <0>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C0_CORE>;
+			operating-points-v2 = <&cluster0_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -70,6 +72,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <1>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C0_CORE>;
+			operating-points-v2 = <&cluster0_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -111,6 +115,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <2>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C0_CORE>;
+			operating-points-v2 = <&cluster0_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -152,6 +158,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <3>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C0_CORE>;
+			operating-points-v2 = <&cluster0_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -193,6 +201,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <4>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C1_CORE>;
+			operating-points-v2 = <&cluster1_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -234,6 +244,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <5>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C1_CORE>;
+			operating-points-v2 = <&cluster1_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -275,6 +287,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <6>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C1_CORE>;
+			operating-points-v2 = <&cluster1_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -316,6 +330,8 @@
 			compatible = "spacemit,x100", "riscv";
 			device_type = "cpu";
 			reg = <7>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C1_CORE>;
+			operating-points-v2 = <&cluster1_opp_table>;
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v", "h",
 					       "sha", "shcounterenw", "shgatpa", "shtvala",
@@ -357,6 +373,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <8>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C2_CORE>;
+			operating-points-v2 = <&cluster2_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -398,6 +416,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <9>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C2_CORE>;
+			operating-points-v2 = <&cluster2_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -439,6 +459,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <10>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C2_CORE>;
+			operating-points-v2 = <&cluster2_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -480,6 +502,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <11>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C2_CORE>;
+			operating-points-v2 = <&cluster2_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -521,6 +545,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <12>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C3_CORE>;
+			operating-points-v2 = <&cluster3_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -562,6 +588,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <13>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C3_CORE>;
+			operating-points-v2 = <&cluster3_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -603,6 +631,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <14>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C3_CORE>;
+			operating-points-v2 = <&cluster3_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -644,6 +674,8 @@
 			compatible = "spacemit,a100", "riscv";
 			device_type = "cpu";
 			reg = <15>;
+			clocks = <&syscon_apmu CLK_APMU_CPU_C3_CORE>;
+			operating-points-v2 = <&cluster3_opp_table>;
 			cpu-ai = "true";
 			riscv,isa-base = "rv64i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "b", "v",
@@ -777,6 +809,53 @@
 					cpu = <&cpu_15>;
 				};
 			};
+		};
+	};
+
+	/*
+	 * Single-entry OPP tables pinned to safe firmware boot frequencies
+	 * (2.0 GHz for clusters 0/1, 1.8 GHz for clusters 2/3, clock-only
+	 * without cpu-supply) until runtime cpu_cx_core_clk parent switching
+	 * hangs and DVFS voltage scaling are resolved. Boot frequencies on
+	 * k3-pico-itx and k3-com260 are unverified.
+	 */
+	cluster0_opp_table: opp-table-cluster0 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-2000000000 {
+			opp-hz = /bits/ 64 <2000000000>;
+			clock-latency-ns = <200000>;
+		};
+	};
+
+	cluster1_opp_table: opp-table-cluster1 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-2000000000 {
+			opp-hz = /bits/ 64 <2000000000>;
+			clock-latency-ns = <200000>;
+		};
+	};
+
+	cluster2_opp_table: opp-table-cluster2 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-1800000000 {
+			opp-hz = /bits/ 64 <1800000000>;
+			clock-latency-ns = <200000>;
+		};
+	};
+
+	cluster3_opp_table: opp-table-cluster3 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-1800000000 {
+			opp-hz = /bits/ 64 <1800000000>;
+			clock-latency-ns = <200000>;
 		};
 	};
 
