@@ -54,6 +54,10 @@ struct spacemit_ccu_data {
 #define ccu_update(c, reg, mask, val) \
 	regmap_update_bits((c)->regmap, (c)->reg_##reg, mask, val)
 
+/* Some dividers in the PMU/APMU space are only valid for the first four mux sources */
+#define CCU_DIV_VALID_FIRST4_SRC_FLAG	BIT(29)
+#define CCU_DIV_VALID_SRC_MAX		4
+
 int spacemit_ccu_probe(struct platform_device *pdev, const char *compat);
 
 #endif /* _CCU_COMMON_H_ */

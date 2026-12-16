@@ -60,6 +60,16 @@ static unsigned long ccu_div_recalc_rate(struct clk_hw *hw,
 	val = ccu_read(&mix->common, ctrl) >> div->shift;
 	val &= (1 << div->width) - 1;
 
+	if (div->flags & CCU_DIV_VALID_FIRST4_SRC_FLAG) {
+		struct ccu_mux_config *mux = &mix->mux;
+		unsigned int parent_id;
+
+		parent_id = ccu_read(&mix->common, ctrl) >> mux->shift;
+		parent_id &= (1 << mux->width) - 1;
+		if (parent_id >= CCU_DIV_VALID_SRC_MAX)
+			return parent_rate;
+	}
+
 	return divider_recalc_rate(hw, parent_rate, val, NULL, 0, div->width);
 }
 
@@ -118,15 +128,19 @@ ccu_mix_calc_best_rate(struct clk_hw *hw, unsigned long rate,
 	for (int i = 0; i < parent_num; i++) {
 		struct clk_hw *parent = clk_hw_get_parent_by_index(hw, i);
 		unsigned long parent_rate;
+		u32 parent_div_max = div_max;
 
 		if (!parent)
 			continue;
 		if (no_reparent && parent != cur_parent)
 			continue;
+		if ((div->flags & CCU_DIV_VALID_FIRST4_SRC_FLAG) &&
+		    i >= CCU_DIV_VALID_SRC_MAX)
+			parent_div_max = 1;
 
 		parent_rate = clk_hw_get_rate(parent);
 
-		for (int j = 1; j <= div_max; j++) {
+		for (int j = 1; j <= parent_div_max; j++) {
 			unsigned long tmp = DIV_ROUND_CLOSEST_ULL(parent_rate, j);
 
 			if (abs(tmp - rate) < abs(best_rate - rate)) {
