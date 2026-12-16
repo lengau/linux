@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_LINLON_K3
+	tristate "Linlon VPU support"
+	depends on VIDEO_DEV
+	select VIDEOBUF2_VMALLOC
+	select VIDEOBUF2_CORE
+	select DMA_SHARED_BUFFER
+	select VIDEOBUF2_MEMOPS
+	select VIDEOBUF2_DMA_SG
+	help
+	  This enables support for the Arm China Linlon VPU family on SpacemiT K3.
+
+config VIDEO_LINLON_FTRACE_K3
+	bool "Send kernel space logs to ftrace"
+	depends on VIDEO_LINLON_K3
+	help
+	  Send kernel space logs to ftrace.
+
+config VIDEO_LINLON_PRINT_FILE_K3
+	bool "Append file and line number to kernel space log messages"
+	depends on VIDEO_LINLON_K3
+	default y
+	help
+	  Append file and line number to kernel space log messages.

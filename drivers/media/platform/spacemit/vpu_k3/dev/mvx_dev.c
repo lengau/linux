@@ -1,0 +1,777 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (C) 2021 Arm Technology (China) Co., Ltd.
+ * Ported to SpacemiT K3.
+ */
+
+/****************************************************************************
+ * Includes
+ ****************************************************************************/
+
+#include <linux/acpi.h>
+#include <linux/bitops.h>
+#include <linux/debugfs.h>
+#include <linux/device.h>
+#include <linux/err.h>
+#include <linux/interrupt.h>
+#include <linux/pm_runtime.h>
+#include <linux/of_device.h>
+#include <linux/module.h>
+#include <linux/pci.h>
+#include <linux/platform_device.h>
+#include <linux/mfd/syscon.h>
+#include <linux/regmap.h>
+#include <linux/pm.h>
+#include <linux/printk.h>
+#include <linux/workqueue.h>
+#include <linux/clk.h>
+#include <linux/delay.h>
+#include <linux/version.h>
+#include "mvx_bitops.h"
+#include "mvx_dev.h"
+#include "mvx_if.h"
+#include "mvx_session.h"
+#include "mvx_log_group.h"
+#include "mvx_pm_runtime.h"
+#include "mvx_dvfs.h"
+
+/****************************************************************************
+ * Defines
+ ****************************************************************************/
+
+/**
+ * Name of the MVx dev device.
+ */
+#define MVX_DEV_NAME "amvx_dev"
+
+#define MVX_PCI_VENDOR 0x13b5
+#define MVX_PCI_DEVICE 0x0001
+#define MVX_DEFAULT_CLOCK_RATE 1000000000U
+
+/****************************************************************************
+ * Types
+ ****************************************************************************/
+
+/**
+ * struct mvx_client_session - Device session.
+ *
+ * When the if module registers a session this structure is returned.
+ */
+struct mvx_client_session {
+	struct mvx_dev_ctx *ctx;
+	struct mvx_sched_session session;
+};
+/****************************************************************************
+ * Static variables and functions
+ ****************************************************************************/
+
+#ifdef CONFIG_PM
+static int mvx_pm_runtime_resume(struct device *dev);
+#endif
+
+static struct mvx_dev_ctx *client_ops_to_ctx(struct mvx_client_ops *client)
+{
+	return container_of(client, struct mvx_dev_ctx, client_ops);
+}
+
+static void get_hw_ver(struct mvx_client_ops *client, struct mvx_hw_ver *hw_ver)
+{
+	struct mvx_dev_ctx *ctx = client_ops_to_ctx(client);
+
+	hw_ver->id = ctx->hw_id;
+	hw_ver->revision = ctx->hw_revision;
+	hw_ver->patch = ctx->hw_patch;
+}
+
+static void get_formats(struct mvx_client_ops *client, enum mvx_direction direction, uint64_t *formats)
+{
+	struct mvx_dev_ctx *ctx = client_ops_to_ctx(client);
+	uint32_t fuses;
+
+	*formats = 0;
+
+	ctx->hwreg.ops.get_formats(direction, formats);
+
+	/* Remove formats based on fuses. */
+	fuses = ctx->fuses;
+	if (fuses & MVX_HWREG_FUSE_DISABLE_AFBC) {
+		mvx_clear_bit(MVX_FORMAT_YUV420_AFBC_8, formats);
+		mvx_clear_bit(MVX_FORMAT_YUV420_AFBC_10, formats);
+		mvx_clear_bit(MVX_FORMAT_YUV422_AFBC_8, formats);
+		mvx_clear_bit(MVX_FORMAT_YUV422_AFBC_10, formats);
+	}
+
+	if (fuses & MVX_HWREG_FUSE_DISABLE_REAL)
+		mvx_clear_bit(MVX_FORMAT_RV, formats);
+
+	if (fuses & MVX_HWREG_FUSE_DISABLE_VPX) {
+		mvx_clear_bit(MVX_FORMAT_VP8, formats);
+		mvx_clear_bit(MVX_FORMAT_VP9, formats);
+	}
+
+	if (fuses & MVX_HWREG_FUSE_DISABLE_HEVC)
+		mvx_clear_bit(MVX_FORMAT_HEVC, formats);
+}
+
+static unsigned int get_ncores(struct mvx_client_ops *client)
+{
+	struct mvx_dev_ctx *ctx = client_ops_to_ctx(client);
+	uint32_t ncores;
+
+	ncores = ctx->ncores;
+
+	return ncores;
+}
+
+static struct mvx_client_session *register_session(struct mvx_client_ops *client, struct mvx_if_session *isession)
+{
+	struct mvx_dev_ctx *ctx = client_ops_to_ctx(client);
+	struct mvx_client_session *csession;
+	int ret;
+
+	csession = devm_kzalloc(ctx->dev, sizeof(*csession), GFP_KERNEL);
+	if (csession == NULL)
+		return ERR_PTR(-ENOMEM);
+
+	csession->ctx = ctx;
+
+	ret = mvx_pm_runtime_get_sync(ctx->dev);
+	if (ret < 0)
+		goto free_session;
+
+	ret = mvx_sched_session_construct(&csession->session, isession);
+	if (ret != 0)
+		goto runtime_put;
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO,
+		      "Register client session. csession=0x%p, isession=0x%p.",
+		      csession, isession);
+
+	return csession;
+
+runtime_put:
+	mvx_pm_runtime_put_sync(csession->ctx->dev);
+free_session:
+	devm_kfree(ctx->dev, csession);
+
+	return ERR_PTR(ret);
+}
+
+static void unregister_session(struct mvx_client_session *csession)
+{
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "%p Unregister client session. csession=0x%p.",
+		      mvx_if_session_to_session(csession->session.isession), csession);
+
+	mvx_sched_terminate(&csession->ctx->scheduler, &csession->session);
+	mvx_sched_session_destruct(&csession->session);
+
+	mvx_pm_runtime_put_sync(csession->ctx->dev);
+
+	devm_kfree(csession->ctx->dev, csession);
+}
+
+static int switch_in(struct mvx_client_session *csession)
+{
+	struct mvx_dev_ctx *ctx = csession->ctx;
+	int ret;
+
+	ret = mvx_sched_switch_in(&ctx->scheduler, &csession->session);
+
+	return ret;
+}
+
+static int send_irq(struct mvx_client_session *csession)
+{
+	struct mvx_dev_ctx *ctx = csession->ctx;
+	int ret;
+
+	ret = mvx_sched_send_irq(&ctx->scheduler, &csession->session);
+
+	return ret;
+}
+
+static int flush_mmu(struct mvx_client_session *csession)
+{
+	struct mvx_dev_ctx *ctx = csession->ctx;
+	int ret;
+
+	ret = mvx_sched_flush_mmu(&ctx->scheduler, &csession->session);
+
+	return ret;
+}
+
+static void print_debug(struct mvx_client_session *csession)
+{
+	struct mvx_dev_ctx *ctx = csession->ctx;
+
+	mvx_sched_print_debug(&ctx->scheduler, &csession->session);
+}
+
+static void wait_session_idle(struct mvx_client_session *csession)
+{
+	struct mvx_dev_ctx *ctx = csession->ctx;
+
+	mvx_sched_wait_session_idle(&ctx->scheduler, &csession->session);
+}
+
+static struct mvx_dev_ctx *work_to_ctx(struct work_struct *work)
+{
+	return container_of(work, struct mvx_dev_ctx, work);
+}
+
+/**
+ * irq_bottom() - Handle IRQ bottom.
+ * @work:	Work struct that is part of the context structure.
+ *
+ * This function is called from a work queue and id doing the actual work of
+ * handling the interrupt.
+ */
+static void irq_bottom(struct work_struct *work)
+{
+	struct mvx_dev_ctx *ctx = work_to_ctx(work);
+	uint32_t nlsid;
+	uint32_t i;
+
+	nlsid = ctx->scheduler.nlsid;
+	for (i = 0; i < nlsid; i++)
+		if (test_and_clear_bit(i, &ctx->irqve))
+			mvx_sched_handle_irq(&ctx->scheduler, i);
+}
+
+/**
+ * irq_top() - Handle IRQ top.
+ * @irq:	IRQ number.
+ * @dev_id:	Pointer to context.
+ *
+ * This function is called in interrupt context. It should be short and must not
+ * block.
+ *
+ * Return: IRQ status if the IRQ was handled or not.
+ */
+static irqreturn_t irq_top(int irq, void *dev_id)
+{
+	struct mvx_dev_ctx *ctx = dev_id;
+	uint32_t nlsid;
+	uint32_t irqve;
+	int ret = IRQ_NONE;
+
+	nlsid = mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_NLSID);
+	irqve = mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_IRQVE);
+	while (nlsid-- > 0)
+		if ((irqve >> nlsid) & 0x1) {
+			mvx_hwreg_write_lsid(&ctx->hwreg, nlsid, MVX_HWREG_LIRQVE, 0);
+			wmb(); // make sure the LIRQVE is cleared.
+			set_bit(nlsid, &ctx->irqve);
+			ret = IRQ_HANDLED;
+		}
+
+	queue_work(ctx->work_queue, &ctx->work);
+
+	return ret;
+}
+
+static void mvx_k3_apmu_power_on(struct mvx_dev_ctx *ctx)
+{
+	u32 val = 0;
+
+	if (!ctx->apmu)
+		return;
+
+	/* Ensure K3 VPU power domain is enabled when RPMI reports it on at boot. */
+	regmap_read(ctx->apmu, 0xf0, &val);
+	if (!(val & BIT(9))) {
+		regmap_update_bits(ctx->apmu, 0xa8, BIT(0) | BIT(4), BIT(0) | BIT(4));
+		udelay(300);
+		regmap_read_poll_timeout(ctx->apmu, 0xf0, val, val & BIT(9), 5, 50000);
+	}
+}
+
+static int mvx_dev_probe(struct device *dev, struct resource *iores, struct resource *irqres)
+{
+	struct mvx_dev_ctx *ctx;
+	int ret;
+
+	/* Create device context and store pointer in device private data. */
+	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
+	if (ctx == NULL)
+		return -EINVAL;
+
+	ctx->dev = dev;
+	ctx->clock = devm_clk_get_optional(dev, NULL);
+	if (IS_ERR(ctx->clock))
+		return PTR_ERR(ctx->clock);
+
+	mutex_init(&ctx->pm_mutex);
+
+	dev_set_drvdata(dev, ctx);
+
+#ifdef CONFIG_PM
+	/*
+	 * pm_runtime_get_sync() does not invoke runtime_resume() when the
+	 * device was marked active to preserve its firmware power state.
+	 * Run the driver's bring-up path explicitly in that case.
+	 */
+	if (pm_runtime_active(dev)) {
+		ret = mvx_pm_runtime_resume(dev);
+		if (ret)
+			goto free_ctx;
+	}
+#endif
+
+	mvx_dvfs_init(dev);
+
+	ret = mvx_pm_runtime_get_sync(ctx->dev);
+	if (ret < 0)
+		goto free_ctx;
+
+	/*handle reset for k1x*/
+	ctx->rst = devm_reset_control_get_optional_exclusive(dev, NULL);
+	if (IS_ERR(ctx->rst))
+		goto exit_reset;
+
+	ctx->apmu = syscon_regmap_lookup_by_phandle(dev->of_node, "spacemit,apmu");
+	if (IS_ERR(ctx->apmu)) {
+		if (PTR_ERR(ctx->apmu) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+		ctx->apmu = NULL;
+	}
+
+	mvx_k3_apmu_power_on(ctx);
+	reset_control_deassert(ctx->rst);
+
+	/* Setup client ops callbacks. */
+	ctx->client_ops.get_hw_ver = get_hw_ver;
+	ctx->client_ops.get_formats = get_formats;
+	ctx->client_ops.get_ncores = get_ncores;
+	ctx->client_ops.register_session = register_session;
+	ctx->client_ops.unregister_session = unregister_session;
+	ctx->client_ops.switch_in = switch_in;
+	ctx->client_ops.send_irq = send_irq;
+	ctx->client_ops.flush_mmu = flush_mmu;
+	ctx->client_ops.print_debug = print_debug;
+	ctx->client_ops.wait_session_idle = wait_session_idle;
+
+	if (ctx->clock)
+		clk_set_rate(ctx->clock, MVX_DEFAULT_CLOCK_RATE);
+
+	/* Create if context. */
+	ctx->if_ops = mvx_if_create(dev, &ctx->client_ops, ctx);
+	if (IS_ERR(ctx->if_ops))
+		goto runtime_put;
+
+	/* Create debugfs entry */
+	if (IS_ENABLED(CONFIG_DEBUG_FS)) {
+		char name[20];
+
+		scnprintf(name, sizeof(name), "%s%u", MVX_DEV_NAME, dev->id);
+		ctx->dentry = debugfs_create_dir(name, NULL);
+		if (IS_ERR_OR_NULL(ctx->dentry)) {
+			ret = -EINVAL;
+			goto destroy_if;
+		}
+	}
+
+	/* Construct hw register context. */
+	ret = mvx_hwreg_construct(&ctx->hwreg, dev, iores, ctx->dentry);
+	if (ret != 0)
+		goto destruct_dentry;
+
+	ret = mvx_sched_construct(&ctx->scheduler, dev, ctx->if_ops, &ctx->hwreg, ctx->dentry);
+	if (ret != 0)
+		goto destruct_hwreg;
+
+	ctx->fuses = mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_FUSE);
+	ctx->ncores = mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_NCORES);
+
+	/* Create work queue for IRQ handler. */
+	ctx->work_queue = alloc_workqueue(dev_name(dev), WQ_UNBOUND, 1);
+	if (ctx->work_queue == NULL) {
+		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "Failed to create work queue.");
+		ret = -EINVAL;
+		goto destruct_sched;
+	}
+
+	INIT_WORK(&ctx->work, irq_bottom);
+
+	/* Request IRQ handler. */
+	ctx->irq = irqres->start;
+	ret = request_irq(ctx->irq, irq_top, (irqres->flags & IRQF_TRIGGER_MASK), dev_name(dev), ctx);
+	if (ret != 0) {
+		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "Failed to request IRQ. irq=%u, ret=%d.", ctx->irq, ret);
+		goto workqueue_destroy;
+	}
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING,
+		      "Linlon v%x identified. cores=%u, nlsid=%u, id=%u, fuse=%08x, hw_id=%08x, hw_rev=%08x",
+		      mvx_hwreg_get_hw_id(&ctx->hwreg, NULL, NULL), mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_NCORES),
+		      mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_NLSID), dev->id, ctx->fuses, ctx->hw_id, ctx->hw_revision);
+
+	ret = mvx_pm_runtime_put_sync(ctx->dev);
+	if (ret < 0)
+		goto irq_free;
+
+	return 0;
+
+irq_free:
+	free_irq(ctx->irq, ctx);
+
+workqueue_destroy:
+	destroy_workqueue(ctx->work_queue);
+
+destruct_sched:
+	mvx_sched_destruct(&ctx->scheduler);
+
+destruct_hwreg:
+	mvx_hwreg_destruct(&ctx->hwreg);
+
+destruct_dentry:
+	if (IS_ENABLED(CONFIG_DEBUG_FS))
+		debugfs_remove_recursive(ctx->dentry);
+
+destroy_if:
+	mvx_if_destroy(ctx->if_ops);
+
+runtime_put:
+	pm_runtime_put_sync(ctx->dev);
+
+exit_reset:
+	reset_control_assert(ctx->rst);
+
+free_ctx:
+	devm_kfree(dev, ctx);
+
+	return ret;
+}
+
+static int mvx_dev_remove(struct mvx_dev_ctx *ctx)
+{
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "remove");
+	mvx_dvfs_deinit(ctx->dev);
+
+	mvx_if_destroy(ctx->if_ops);
+	free_irq(ctx->irq, ctx);
+	destroy_workqueue(ctx->work_queue);
+	mvx_sched_destruct(&ctx->scheduler);
+	mvx_hwreg_destruct(&ctx->hwreg);
+	dev_set_drvdata(ctx->dev, NULL);
+
+	if (IS_ENABLED(CONFIG_DEBUG_FS))
+		debugfs_remove_recursive(ctx->dentry);
+
+	reset_control_assert(ctx->rst);
+
+	devm_kfree(ctx->dev, ctx);
+
+	return 0;
+}
+
+/****************************************************************************
+ * Platform driver
+ ****************************************************************************/
+
+static int mvx_pdev_probe(struct platform_device *pdev)
+{
+	struct resource *iores;
+	struct resource irqres;
+	int irq;
+	int ret;
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "probe");
+
+	/* Get resource. */
+	iores = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!iores)
+		return dev_err_probe(&pdev->dev, -ENODEV,
+				     "failed to get MMIO resource\n");
+
+	irq = platform_get_irq(pdev, 0);
+	if (irq < 0)
+		return dev_err_probe(&pdev->dev, irq,
+				     "failed to get IRQ resource\n");
+
+	irqres.start = irq;
+	irqres.end = irq;
+	irqres.flags = 0;
+
+	/* Preserve the power state discovered by the ACPI core at enumeration. */
+	if (has_acpi_companion(&pdev->dev) && acpi_dev_state_d0(&pdev->dev)) {
+		ret = pm_runtime_set_active(&pdev->dev);
+		if (ret)
+			return dev_err_probe(&pdev->dev, ret,
+					     "failed to set initial runtime PM state\n");
+	}
+
+	pm_runtime_enable(&pdev->dev);
+
+	ret = mvx_dev_probe(&pdev->dev, iores, &irqres);
+	if (ret != 0)
+		pm_runtime_disable(&pdev->dev);
+
+	return ret;
+}
+
+#if (KERNEL_VERSION(6, 10, 0) <= LINUX_VERSION_CODE)
+static void mvx_pdev_remove(struct platform_device *pdev)
+#else
+static int mvx_pdev_remove(struct platform_device *pdev)
+#endif
+{
+	struct mvx_dev_ctx *ctx = platform_get_drvdata(pdev);
+	int ret;
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "pdev remove");
+
+	ret = mvx_dev_remove(ctx);
+
+	pm_runtime_disable(&pdev->dev);
+
+#if (KERNEL_VERSION(6, 10, 0) <= LINUX_VERSION_CODE)
+	return;
+#else
+	return ret;
+#endif
+}
+
+#ifdef CONFIG_PM
+static void reset_hw(struct device *dev)
+{
+	uint32_t ncores;
+	uint32_t corelsid_mask;
+	struct mvx_dev_ctx *ctx;
+	ctx = dev_get_drvdata(dev);
+
+	if (ctx->hwreg.registers != NULL) {
+		ncores = mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_NCORES);
+		corelsid_mask = 0;
+		for (; ncores > 0; --ncores) {
+			corelsid_mask = (corelsid_mask << 4) | 0xF;
+		}
+		mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_RESET, 1);
+		for (int i = 0; i < 100000; i++) {
+			if (corelsid_mask == mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_CORELSID))
+				break;
+			udelay(1);
+		}
+		if (corelsid_mask != mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_CORELSID))
+			MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "Timed out waiting for VPU reset");
+		mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_CLKFORCE, 0);
+	}
+}
+
+static void mvx_pm_disable_clk(struct device *dev)
+{
+	struct clk *clock;
+	struct mvx_dev_ctx *ctx;
+
+	ctx = dev_get_drvdata(dev);
+	clock = ctx->clock;
+
+	if (!IS_ERR_OR_NULL(clock)) {
+		clk_disable_unprepare(clock);
+	}
+}
+
+static void mvx_pm_enable_clk(struct device *dev)
+{
+	struct clk *clock;
+	struct mvx_dev_ctx *ctx;
+
+	ctx = dev_get_drvdata(dev);
+	clock = ctx->clock;
+
+	if (!IS_ERR_OR_NULL(clock)) {
+		clk_prepare_enable(clock);
+	}
+}
+
+#ifdef CONFIG_PM_SLEEP
+static int mvx_pm_poweron(struct device *dev)
+{
+	struct mvx_dev_ctx *ctx = dev_get_drvdata(dev);
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_poweron");
+	mvx_k3_apmu_power_on(ctx);
+	mvx_pm_enable_clk(dev);
+	reset_hw(dev);
+	mvx_sched_resume(&ctx->scheduler);
+
+	return 0;
+}
+
+static int mvx_pm_poweroff(struct device *dev)
+{
+	struct mvx_dev_ctx *ctx = dev_get_drvdata(dev);
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_poweroff");
+	mvx_sched_suspend(&ctx->scheduler);
+	mvx_pm_disable_clk(dev);
+
+	return 0;
+}
+
+static int mvx_pm_suspend(struct device *dev)
+{
+	struct mvx_dev_ctx *ctx = dev_get_drvdata(dev);
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_suspend start. backto_active=%d", ctx->backto_active);
+
+	if (!pm_runtime_status_suspended(dev)) {
+		mvx_pm_poweroff(dev);
+		ctx->backto_active = true;
+	} else {
+		ctx->backto_active = false;
+	}
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_suspend exit. backto_active=%d", ctx->backto_active);
+
+	return 0;
+}
+
+static int mvx_pm_resume(struct device *dev)
+{
+	struct mvx_dev_ctx *ctx = dev_get_drvdata(dev);
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_resume start. backto_active=%d", ctx->backto_active);
+
+	if (ctx->backto_active)
+		mvx_pm_poweron(dev);
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_resume exit. backto_active=%d", ctx->backto_active);
+	return 0;
+}
+#endif /* CONFIG_PM_SLEEP */
+
+static int mvx_pm_runtime_suspend(struct device *dev)
+{
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_runtime_suspend");
+	mvx_pm_disable_clk(dev);
+	return 0;
+}
+
+static int mvx_pm_runtime_resume(struct device *dev)
+{
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_runtime_resume");
+	mvx_pm_enable_clk(dev);
+	reset_hw(dev);
+
+	return 0;
+}
+
+static int mvx_pm_runtime_idle(struct device *dev)
+{
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_runtime_idle");
+	return 0;
+}
+
+static const struct dev_pm_ops mvx_dev_pm_ops = {
+	SET_RUNTIME_PM_OPS(mvx_pm_runtime_suspend, mvx_pm_runtime_resume, NULL)
+	SET_SYSTEM_SLEEP_PM_OPS(mvx_pm_suspend, mvx_pm_resume)
+	.runtime_idle = mvx_pm_runtime_idle,
+};
+#endif /* CONFIG_PM */
+
+static const struct of_device_id mvx_dev_match_table[] = {
+	{ .compatible = "arm,mali-mve"  },
+	{ .compatible = "arm,mali-v500" },
+	{ .compatible = "arm,mali-v550" },
+	{ .compatible = "arm,mali-v61"  },
+	{ .compatible = "armchina,linlon-v5"  },
+	{ .compatible = "armchina,linlon-v7"  },
+	{ { 0 } }
+};
+MODULE_DEVICE_TABLE(of, mvx_dev_match_table);
+
+static const struct acpi_device_id mvx_dev_acpi_match[] = {
+	{ "SPMT0014", 0 },
+	{ }
+};
+MODULE_DEVICE_TABLE(acpi, mvx_dev_acpi_match);
+
+static struct platform_driver mvx_dev_driver = {
+	.probe                  = mvx_pdev_probe,
+	.remove                 = mvx_pdev_remove,
+	.driver                 = {
+		.name           = MVX_DEV_NAME,
+		.owner          = THIS_MODULE,
+		.of_match_table = mvx_dev_match_table,
+		.acpi_match_table = ACPI_PTR(mvx_dev_acpi_match),
+#ifdef CONFIG_PM
+		.pm             = &mvx_dev_pm_ops
+#endif /* CONFIG_PM */
+	}
+};
+
+/****************************************************************************
+ * PCI driver
+ ****************************************************************************/
+
+/* LCOV_EXCL_START */
+static int mvx_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+{
+	static unsigned int dev_id;
+	struct resource irqres = {
+		.start = pdev->irq,
+		.end   = pdev->irq,
+		.flags = 0
+	};
+	pdev->dev.id = dev_id++;
+	return mvx_dev_probe(&pdev->dev, &pdev->resource[1], &irqres);
+}
+
+static void mvx_pci_remove(struct pci_dev *pdev)
+{
+	struct mvx_dev_ctx *ctx = pci_get_drvdata(pdev);
+
+	mvx_dev_remove(ctx);
+}
+
+static struct pci_device_id mvx_pci_device_id[] = {
+	{ PCI_DEVICE(MVX_PCI_VENDOR, MVX_PCI_DEVICE) },
+	{ 0, }
+};
+
+MODULE_DEVICE_TABLE(pci, mvx_pci_device_id);
+
+static struct pci_driver mvx_pci_driver = {
+	.name     = MVX_DEV_NAME,
+	.id_table = mvx_pci_device_id,
+	.probe    = mvx_pci_probe,
+	.remove   = mvx_pci_remove
+};
+/* LCOV_EXCL_STOP */
+
+/****************************************************************************
+ * Exported variables and functions
+ ****************************************************************************/
+
+int mvx_dev_init(void)
+{
+	int ret;
+
+	ret = platform_driver_register(&mvx_dev_driver);
+	if (ret != 0) {
+		pr_err("mvx_dev: Failed to register driver.\n");
+		return ret;
+	}
+
+	/* LCOV_EXCL_START */
+	ret = pci_register_driver(&mvx_pci_driver);
+	if (ret != 0) {
+		pr_err("mvx_dev: Failed to register PCI driver.\n");
+		goto unregister_driver;
+	}
+
+	/* LCOV_EXCL_STOP */
+
+	return 0;
+
+unregister_driver:
+	platform_driver_unregister(&mvx_dev_driver); /* LCOV_EXCL_LINE */
+
+	return ret;
+}
+
+void mvx_dev_exit(void)
+{
+	pci_unregister_driver(&mvx_pci_driver); /* LCOV_EXCL_LINE */
+	platform_driver_unregister(&mvx_dev_driver);
+}
