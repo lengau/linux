@@ -365,6 +365,17 @@ config ACPI_CPPC_CPUFREQ_FIE
 
 	  If in doubt, say N.
 
+config SPACEMIT_K3_CPUFREQ
+	tristate "CPU frequency scaling driver for SpacemiT K3"
+	depends on OF && COMMON_CLK
+	select CPUFREQ_DT
+	select CPUFREQ_DT_PLATDEV
+	help
+	  This adds the CPUFreq driver support for SpacemiT K3 SoC
+	  which are capable of changing the CPU's frequency dynamically.
+
+	  If in doubt, say N.
+
 endif # CPU_FREQ
 
 endmenu
