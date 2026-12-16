@@ -2269,6 +2269,18 @@
 			status = "disabled";
 		};
 
+		vpu: video-codec@c0500000 {
+			compatible = "armchina,linlon-v5";
+			reg = <0x0 0xc0500000 0x0 0x200000>;
+			interrupts = <74 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&syscon_apmu CLK_APMU_VPU>;
+			clock-names = "vpu_clk";
+			resets = <&syscon_apmu RESET_APMU_VPU>;
+			power-domains = <&pmu K3_PMDOMAIN_VPU>;
+			spacemit,apmu = <&syscon_apmu>;
+			status = "disabled";
+		};
+
 		gpu_opp_table: opp-table-gpu {
 			compatible = "operating-points-v2";
 
