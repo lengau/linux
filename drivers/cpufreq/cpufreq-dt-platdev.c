@@ -82,6 +82,7 @@ static const struct of_device_id allowlist[] __initconst = {
 	},
 
 	{ .compatible = "spacemit,k1", },
+	{ .compatible = "spacemit,k3", },
 
 	{ .compatible = "st-ericsson,u8500", },
 	{ .compatible = "st-ericsson,u8540", },
