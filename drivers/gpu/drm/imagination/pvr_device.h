@@ -175,6 +175,8 @@ struct pvr_device {
 	 * procedure.
 	 */
 	struct reset_control *reset;
+	/** @apmu: Optional SpacemiT K3 APMU syscon regmap. */
+	struct regmap *apmu;
 
 	/** @pwrseq: Pointer to a power sequencer, if one is used. */
 	struct pwrseq_desc *pwrseq;
