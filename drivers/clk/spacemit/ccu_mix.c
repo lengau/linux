@@ -109,12 +109,19 @@ ccu_mix_calc_best_rate(struct clk_hw *hw, unsigned long rate,
 	struct ccu_div_config *div = &mix->div;
 	u32 div_max = 1 << div->width;
 	unsigned long best_rate = 0;
+	bool no_reparent = clk_hw_get_flags(hw) & CLK_SET_RATE_NO_REPARENT;
+	struct clk_hw *cur_parent = no_reparent ? clk_hw_get_parent(hw) : NULL;
+
+	if (no_reparent && !cur_parent)
+		return 0;
 
 	for (int i = 0; i < parent_num; i++) {
 		struct clk_hw *parent = clk_hw_get_parent_by_index(hw, i);
 		unsigned long parent_rate;
 
 		if (!parent)
+			continue;
+		if (no_reparent && parent != cur_parent)
 			continue;
 
 		parent_rate = clk_hw_get_rate(parent);
