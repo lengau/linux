@@ -2441,6 +2441,11 @@
 		#mbox-cells = <2>;
 	};
 
+	rpmi_regulator: rpmi-regulator {
+		compatible = "riscv,rpmi-regulator";
+		mboxes = <&mpxy_mbox 0x0007 0x0>;
+	};
+
 	pmu: power-controller {
 		compatible = "riscv,rpmi-device-power";
 		mboxes = <&mpxy_mbox 0x09 0x00>;

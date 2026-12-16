@@ -181,6 +181,16 @@
 		};
 	};
 
+	i2c8_cfg_rcpu: i2c8-cfg-rcpu {
+		i2c8-pins-rcpu {
+			pinmux = <K3_PADCONF(128, 1)>,	/* ri2c2 scl */
+				 <K3_PADCONF(129, 1)>;	/* ri2c2 sda */
+
+			bias-pull-up;			/* normal pull-up */
+			drive-strength = <25>;		/* DS8 */
+		};
+	};
+
 	/omit-if-no-ref/
 	pwm0_0_cfg: pwm0-0-cfg {
 		pwm0-0-pins {
