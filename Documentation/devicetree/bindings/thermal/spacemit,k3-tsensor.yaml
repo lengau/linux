@@ -42,14 +42,12 @@ properties:
 
   nvmem-cells:
     minItems: 1
-    maxItems: 2
     items:
       - description: Primary eFuse cell for temperature calibration
       - description: Fallback eFuse cell for temperature calibration
 
   nvmem-cell-names:
     minItems: 1
-    maxItems: 2
     items:
       - const: soc_rtemp_trim
       - const: soc_rtemp_trim1
