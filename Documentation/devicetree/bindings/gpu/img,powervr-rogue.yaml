@@ -80,6 +80,10 @@ properties:
 
   operating-points-v2: true
 
+  spacemit,apmu:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Phandle to the SpacemiT K3 APMU syscon for GPU power-on fallback.
+
   power-domains:
     minItems: 1
     maxItems: 2

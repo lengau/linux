@@ -23,6 +23,8 @@
 #include <linux/pm_runtime.h>
 #include <linux/pwrseq/consumer.h>
 #include <linux/reset.h>
+#include <linux/mfd/syscon.h>
+#include <linux/regmap.h>
 #include <linux/timer.h>
 #include <linux/types.h>
 #include <linux/workqueue.h>
@@ -269,29 +271,35 @@ static int pvr_power_init_manual(struct pvr_device *pvr_dev)
 
 	pvr_dev->reset = reset;
 
+	pvr_dev->apmu = syscon_regmap_lookup_by_phandle(drm_dev->dev->of_node,
+						     "spacemit,apmu");
+	if (IS_ERR(pvr_dev->apmu)) {
+		if (PTR_ERR(pvr_dev->apmu) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+		pvr_dev->apmu = NULL;
+	}
+
 	return 0;
 }
 
 static int pvr_power_on_sequence_manual(struct pvr_device *pvr_dev)
 {
-	void __iomem *apmu;
 	int err;
 
 	/* Ensure K3 GPU power domain is enabled when RPMI reports it on at boot */
-	apmu = ioremap(0xd4282800, 0x100);
-	if (apmu) {
-		if (!(readl(apmu + 0xf0) & BIT(8))) {
-			u32 val = readl(apmu + 0xd0);
+	if (pvr_dev->apmu) {
+		u32 val = 0;
 
-			writel(val | BIT(0) | BIT(4), apmu + 0xd0);
+		regmap_read(pvr_dev->apmu, 0xf0, &val);
+		if (!(val & BIT(8))) {
+			regmap_update_bits(pvr_dev->apmu, 0xd0,
+					   BIT(0) | BIT(4), BIT(0) | BIT(4));
 			udelay(300);
-			for (int i = 0; i < 10000; i++) {
-				if (readl(apmu + 0xf0) & BIT(8))
-					break;
-				udelay(5);
-			}
+			if (regmap_read_poll_timeout(pvr_dev->apmu, 0xf0, val,
+						     val & BIT(8), 5, 50000))
+				drm_warn(from_pvr_device(pvr_dev),
+					 "Timed out waiting for K3 GPU power domain\n");
 		}
-		iounmap(apmu);
 	}
 
 	err = clk_prepare_enable(pvr_dev->core_clk);
