@@ -2429,6 +2429,7 @@
 			resets = <&syscon_apmu RESET_APMU_GPU>;
 			reset-names = "core";
 			power-domains = <&pmu K3_PMDOMAIN_GPU>;
+			spacemit,apmu = <&syscon_apmu>;
 			operating-points-v2 = <&gpu_opp_table>;
 			assigned-clocks = <&syscon_apmu CLK_APMU_GPU>;
 			assigned-clock-rates = <819200000>;
