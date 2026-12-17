@@ -766,7 +766,11 @@ static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
 						   unsigned long *freq)
 {
 	return _opp_table_find_key_ceil(opp_table, freq, 0, true, _read_freq,
+#ifdef CONFIG_ARCH_SPACEMIT
+					NULL);
+#else
 					assert_single_clk);
+#endif
 }
 
 /**
@@ -790,7 +794,12 @@ static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
 struct dev_pm_opp *dev_pm_opp_find_freq_ceil(struct device *dev,
 					     unsigned long *freq)
 {
-	return _find_key_ceil(dev, freq, 0, true, _read_freq, assert_single_clk);
+	return _find_key_ceil(dev, freq, 0, true, _read_freq,
+#ifdef CONFIG_ARCH_SPACEMIT
+			      NULL);
+#else
+			      assert_single_clk);
+#endif
 }
 EXPORT_SYMBOL_GPL(dev_pm_opp_find_freq_ceil);
 
