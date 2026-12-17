@@ -33,15 +33,10 @@ int cpufreq_frequency_table_cpuinfo(struct cpufreq_policy *policy)
 	struct cpufreq_frequency_table *pos, *table = policy->freq_table;
 	unsigned int min_freq = ~0;
 	unsigned int max_freq = 0;
-	unsigned int table_max = 0;
 	unsigned int freq, i;
 
 	cpufreq_for_each_valid_entry_idx(pos, table, i) {
 		freq = pos->frequency;
-
-		/* Track the highest frequency in the table, boost or not. */
-		if (freq > table_max)
-			table_max = freq;
 
 		if ((!cpufreq_boost_enabled() || !policy->boost_enabled)
 		    && (pos->flags & CPUFREQ_BOOST_FREQ))
@@ -56,12 +51,10 @@ int cpufreq_frequency_table_cpuinfo(struct cpufreq_policy *policy)
 
 	policy->cpuinfo.min_freq = min_freq;
 	/*
-	 * If the driver has set its own cpuinfo.max_freq above anything in
-	 * the table, leave it as is. Otherwise track the table so that
-	 * disabling boost can shrink cpuinfo.max_freq back below the turbo
-	 * entries again.
+	 * If the driver has set its own cpuinfo.max_freq above max_freq, leave
+	 * it as is.
 	 */
-	if (policy->cpuinfo.max_freq <= table_max)
+	if (policy->cpuinfo.max_freq < max_freq)
 		policy->cpuinfo.max_freq = max_freq;
 
 	if (min_freq == ~0)
