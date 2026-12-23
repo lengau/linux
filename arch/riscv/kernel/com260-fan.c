@@ -43,7 +43,7 @@ static int __init com260_fan_overlay_init(void)
 	}
 
 	com260_fan_fix_phandle("/soc/pinctrl@d401e000/fan-pwm-cfg", 0xf1);
-	com260_fan_fix_phandle("/soc/pwm@d401ac00", 0xf0);
+	com260_fan_fix_phandle("/soc/pwm@d4021000", 0xf2);
 	pr_info("com260-fan: early overlay applied\n");
 	return 0;
 }
