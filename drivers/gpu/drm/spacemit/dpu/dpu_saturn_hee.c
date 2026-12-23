@@ -149,8 +149,8 @@ static void saturn_init_tmg(struct spacemit_crtc *a_crtc)
 		dpu_write(hwdev, TMG_REG, base, background_r, 0);
 		dpu_write(hwdev, TMG_REG, base, background_g, 0x0);
 		dpu_write(hwdev, TMG_REG, base, background_b, 0xff);
-		dpu_write(hwdev, TMG_REG, base, eof_1st_ln_dly_num, vfp - 7);
-		dpu_write(hwdev, TMG_REG, base, eof_2nd_ln_dly_num, vfp - 6);
+		dpu_write(hwdev, TMG_REG, base, eof_1st_ln_dly_num, vfp > 7 ? vfp - 7 : 0);
+		dpu_write(hwdev, TMG_REG, base, eof_2nd_ln_dly_num, vfp > 6 ? vfp - 6 : 0);
 		dpu_write(hwdev, TMG_REG, base, split_en, 0);
 		dpu_write(hwdev, TMG_REG, base, cmd_screen, 0);
 		dpu_write(hwdev, TMG_REG, base, cmd_wait_en, 0);
@@ -251,11 +251,11 @@ static void saturn_setup_mmu_top(struct spacemit_crtc *a_crtc)
 void saturn_hee_irq_enable(struct spacemit_crtc *a_crtc, bool enable)
 {
 	u32 offset = DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_MSK;
-	u32 mask;
+	u32 cfg_rdy = saturn_hee_get_irq_bit(INT_CFG_RDY, a_crtc->dev_id);
+	u32 underrun = saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id);
+	u32 mask = enable ? cfg_rdy : (cfg_rdy | underrun);
 
 	trace_saturn_irq_enable("irq online", enable);
-	mask = saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id) |
-	       saturn_hee_get_irq_bit(INT_CFG_RDY, a_crtc->dev_id);
 	if (enable) {
 		struct spacemit_drm_private *priv =
 				a_crtc->crtc.dev->dev_private;
@@ -265,10 +265,10 @@ void saturn_hee_irq_enable(struct spacemit_crtc *a_crtc, bool enable)
 		 * opens.
 		 */
 		regmap_write(priv->hwdev->regmap,
-			     DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_STS, mask);
+			     DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_STS,
+			     cfg_rdy | underrun);
 	}
 	saturn_enable_irq_mask(a_crtc, enable, offset, mask);
-	a_crtc->ur_mask_armed = true;
 }
 
 void saturn_hee_dpu_init(struct spacemit_crtc *a_crtc)

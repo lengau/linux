@@ -6,6 +6,7 @@
 
 #include <drm/drm_print.h>
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_modeset_helper.h>
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_plane_helper.h>
@@ -781,6 +782,33 @@ static const struct of_device_id dpu_match_table[] = {
 };
 MODULE_DEVICE_TABLE(of, dpu_match_table);
 
+static int spacemit_dpu_suspend(struct device *dev)
+{
+	struct spacemit_drm_private *priv = dev_get_drvdata(dev);
+	struct drm_device *drm_dev =
+		(priv && priv->a_crtc) ? priv->a_crtc->crtc.dev : NULL;
+
+	if (!drm_dev)
+		return 0;
+
+	return drm_mode_config_helper_suspend(drm_dev);
+}
+
+static int spacemit_dpu_resume(struct device *dev)
+{
+	struct spacemit_drm_private *priv = dev_get_drvdata(dev);
+	struct drm_device *drm_dev =
+		(priv && priv->a_crtc) ? priv->a_crtc->crtc.dev : NULL;
+
+	if (!drm_dev)
+		return 0;
+
+	return drm_mode_config_helper_resume(drm_dev);
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(spacemit_dpu_pm_ops,
+				spacemit_dpu_suspend, spacemit_dpu_resume);
+
 static struct platform_driver spacemit_dpu_driver = {
 	.probe = spacemit_dpu_probe,
 	.remove = spacemit_dpu_remove,
@@ -788,6 +816,7 @@ static struct platform_driver spacemit_dpu_driver = {
 	.driver = {
 		.name = "spacemit-dpu-drv",
 		.of_match_table = dpu_match_table,
+		.pm = pm_sleep_ptr(&spacemit_dpu_pm_ops),
 		.suppress_bind_attrs = true,
 	},
 };
