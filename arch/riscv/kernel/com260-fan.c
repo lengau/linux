@@ -19,7 +19,7 @@ static const u8 fan_overlay_blob[] __initconst = {
 static void com260_fan_fix_phandle(const char *path, u32 phandle)
 {
 	struct device_node *np = of_find_node_by_path(path);
-	if (np && !np->phandle) {
+	if (np) {
 		np->phandle = phandle;
 		pr_debug("com260-fan: %s phandle -> 0x%x\n", path, phandle);
 	}
