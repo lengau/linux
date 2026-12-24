@@ -105,6 +105,14 @@ void saturn_hee_cfg_ready(struct spacemit_crtc *a_crtc,
 {
 	u32 base = DPU_SCENE_CTL_ADDR(a_crtc->dev_id);
 
+	/*
+	 * Ack a surviving underrun status before unmasking it, so a
+	 * stale latched bit cannot re-fire the IRQ in a loop until the
+	 * next CFG_RDY clears it.
+	 */
+	regmap_write(hwdev->regmap,
+		     DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_STS,
+		     saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id));
 	saturn_enable_irq_mask(a_crtc, true,
 		DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_MSK,
 		saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id));
@@ -251,11 +259,11 @@ static void saturn_setup_mmu_top(struct spacemit_crtc *a_crtc)
 void saturn_hee_irq_enable(struct spacemit_crtc *a_crtc, bool enable)
 {
 	u32 offset = DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_MSK;
-	u32 mask;
+	u32 cfg_rdy = saturn_hee_get_irq_bit(INT_CFG_RDY, a_crtc->dev_id);
+	u32 underrun = saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id);
+	u32 mask = enable ? cfg_rdy : (cfg_rdy | underrun);
 
 	trace_saturn_irq_enable("irq online", enable);
-	mask = saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id) |
-	       saturn_hee_get_irq_bit(INT_CFG_RDY, a_crtc->dev_id);
 	if (enable) {
 		struct spacemit_drm_private *priv =
 				a_crtc->crtc.dev->dev_private;
@@ -265,10 +273,12 @@ void saturn_hee_irq_enable(struct spacemit_crtc *a_crtc, bool enable)
 		 * opens.
 		 */
 		regmap_write(priv->hwdev->regmap,
-			     DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_STS, mask);
+			     DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_STS,
+			     cfg_rdy | underrun);
 	}
 	saturn_enable_irq_mask(a_crtc, enable, offset, mask);
-	a_crtc->ur_mask_armed = true;
+	if (!enable)
+		a_crtc->ur_mask_armed = false;
 }
 
 void saturn_hee_dpu_init(struct spacemit_crtc *a_crtc)
