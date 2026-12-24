@@ -33,6 +33,7 @@
 #include <linux/hwmon.h>
 #include <linux/err.h>
 #include <linux/mutex.h>
+#include <linux/delay.h>
 #include <linux/of.h>
 #include <linux/sysfs.h>
 #include <linux/thermal.h>
@@ -65,12 +66,14 @@ static const unsigned short normal_i2c[] = { 0x18, 0x4c, 0x4e, I2C_CLIENT_END };
 #define LM63_REG_PWM_VALUE		0x4C
 #define LM63_REG_PWM_FREQ		0x4D
 #define LM63_REG_LUT_TEMP_HYST		0x4F
-#define LM63_REG_LUT_TEMP(nr)		(0x50 + 2 * (nr))
-#define LM63_REG_LUT_PWM(nr)		(0x51 + 2 * (nr))
-
 #define LM63_REG_LOCAL_TEMP		0x00
 #define LM63_REG_LOCAL_HIGH		0x05
 
+#define CTF2301_REG_CONFIG_FAN		0x4a
+#define CTF2301_CFG_FAN_MANUAL		0x20
+#define CTF2301_REG_PWM_VALUE		0x4c
+#define CTF2301_PWM_MAX			63
+#define CTF2301_PWM_DEFAULT		18
 #define CTF2301_REG_LOCAL_TEMP_LSB	0x15
 #define CTF2301_REG_LOCAL_HIGH_LSB	0x06
 
@@ -141,6 +144,17 @@ static const unsigned short normal_i2c[] = { 0x18, 0x4c, 0x4e, I2C_CLIENT_END };
 			((1000 << (LM63_MAX_CONVRATE - (rate))) / (max))
 
 enum chips { ctf2301, lm63, lm64, lm96163 };
+
+/* The CTF2301 places its LUT at 0x60 rather than the LM63-family 0x50. */
+static inline u8 lm63_reg_lut_temp(enum chips kind, int nr)
+{
+	return (kind == ctf2301) ? 0x60 + 2 * nr : 0x50 + 2 * nr;
+}
+
+static inline u8 lm63_reg_lut_pwm(enum chips kind, int nr)
+{
+	return (kind == ctf2301) ? 0x61 + 2 * nr : 0x51 + 2 * nr;
+}
 
 static const unsigned int ctf2301_update_intervals[] = {
 	20000, 10000, 4902, 2463, 1000, 615, 307, 154, 107
@@ -226,9 +240,9 @@ static void lm63_update_lut(struct lm63_data *data)
 	    !data->lut_valid) {
 		for (i = 0; i < data->lut_size; i++) {
 			data->pwm1[1 + i] = i2c_smbus_read_byte_data(client,
-					    LM63_REG_LUT_PWM(i));
+					    lm63_reg_lut_pwm(data->kind, i));
 			data->temp8[3 + i] = i2c_smbus_read_byte_data(client,
-					     LM63_REG_LUT_TEMP(i));
+					     lm63_reg_lut_temp(data->kind, i));
 		}
 		data->lut_temp_hyst = i2c_smbus_read_byte_data(client,
 				      LM63_REG_LUT_TEMP_HYST);
@@ -399,6 +413,9 @@ static ssize_t set_fan(struct device *dev, struct device_attribute *dummy,
 
 static int lm63_pwm_from_reg(struct lm63_data *data, u8 reg)
 {
+	if (data->kind == ctf2301)
+		return reg * LM63_MAX_PWM / CTF2301_PWM_MAX;
+
 	if (data->pwm_highres)
 		return reg;
 
@@ -411,6 +428,14 @@ static u8 lm63_pwm_to_reg(struct lm63_data *data, unsigned long val)
 {
 	val = clamp_val(val, 0, LM63_MAX_PWM);
 
+	if (data->kind == ctf2301)
+		/*
+		 * 6-bit register mapping directly to fan duty. Duty 0
+		 * disables the PWM output and reads as full speed at the
+		 * fan, so clamp the low end to 1.
+		 */
+		return max_t(unsigned long, 1, val * CTF2301_PWM_MAX / LM63_MAX_PWM);
+
 	if (data->pwm_highres)
 		return val;
 
@@ -420,6 +445,16 @@ static u8 lm63_pwm_to_reg(struct lm63_data *data, unsigned long val)
 static void lm63_update_pwm_highres(struct lm63_data *data,
 				    int config_enhanced)
 {
+	if (data->kind == ctf2301) {
+		/*
+		 * The CTF2301's PWM register is a plain 6-bit duty; the
+		 * LM63 frequency-divider formula does not apply, so the
+		 * direct mapping set at probe must stay in effect.
+		 */
+		data->pwm_highres = true;
+		return;
+	}
+
 	data->pwm_highres = !(data->config_fan & 0x08) &&
 			     data->pwm1_freq == 8 &&
 			     (config_enhanced & 0x10);
@@ -428,7 +463,8 @@ static void lm63_update_pwm_highres(struct lm63_data *data,
 static int lm63_write_pwm(struct lm63_data *data, int nr, unsigned long val)
 {
 	struct i2c_client *client = data->client;
-	u8 reg = nr ? LM63_REG_LUT_PWM(nr - 1) : LM63_REG_PWM_VALUE;
+	u8 reg = nr ? lm63_reg_lut_pwm(data->kind, nr - 1) :
+			     LM63_REG_PWM_VALUE;
 	u8 regval = lm63_pwm_to_reg(data, val);
 	int ret;
 
@@ -464,7 +500,9 @@ static ssize_t set_pwm1(struct device *dev, struct device_attribute *devattr,
 	unsigned long val;
 	int err;
 
-	if (!(data->config_fan & 0x20)) /* register is read-only */
+	if (data->kind == ctf2301 ?
+	    !(data->config_fan & CTF2301_CFG_FAN_MANUAL) :
+	    !(data->config_fan & 0x20)) /* register is read-only */
 		return -EPERM;
 
 	err = kstrtoul(buf, 10, &val);
@@ -482,6 +520,10 @@ static ssize_t pwm1_enable_show(struct device *dev,
 				struct device_attribute *dummy, char *buf)
 {
 	struct lm63_data *data = lm63_update_device(dev);
+	if (data->kind == ctf2301)
+		return sprintf(buf, "%d\n",
+			       data->config_fan & CTF2301_CFG_FAN_MANUAL ?
+			       1 : 0);
 	return sprintf(buf, "%d\n", data->config_fan & 0x20 ? 1 : 2);
 }
 
@@ -504,6 +546,31 @@ static ssize_t pwm1_enable_store(struct device *dev,
 	 * Only let the user switch to automatic mode if the lookup table
 	 * looks sane.
 	 */
+	if (data->kind == ctf2301) {
+		/*
+		 * The CTF2301 exposes no reachable lookup-table mode
+		 * through this register: CONFIG_FAN bit 5 (0x20) puts the
+		 * PWM_VALUE register in control. Automatic control is
+		 * therefore not supported; drive pwm1 manually from
+		 * user-space thermal management instead.
+		 */
+		if (val != 1)
+			return -EOPNOTSUPP;
+
+		mutex_lock(&data->update_lock);
+		err = i2c_smbus_read_byte_data(client, LM63_REG_CONFIG_FAN);
+		if (err < 0) {
+			mutex_unlock(&data->update_lock);
+			return err;
+		}
+		data->config_fan = err;
+		data->config_fan |= CTF2301_CFG_FAN_MANUAL;
+		i2c_smbus_write_byte_data(client, LM63_REG_CONFIG_FAN,
+					  data->config_fan);
+		mutex_unlock(&data->update_lock);
+		return count;
+	}
+
 	if (val == 2 && lm63_lut_looks_bad(dev, data))
 		return -EPERM;
 
@@ -524,6 +591,14 @@ static ssize_t pwm1_freq_show(struct device *dev,
 			      struct device_attribute *dummy, char *buf)
 {
 	struct lm63_data *data = lm63_update_device(dev);
+
+	if (data->kind == ctf2301)
+		/*
+		 * The CTF2301 PWM rate is fixed; the LM63 frequency
+		 * divider register does not exist on this part.
+		 */
+		return -EOPNOTSUPP;
+
 	unsigned int base, freq;
 
 	mutex_lock(&data->update_lock);
@@ -546,6 +621,14 @@ static ssize_t pwm1_freq_store(struct device *dev,
 			       const char *buf, size_t count)
 {
 	struct lm63_data *data = dev_get_drvdata(dev);
+
+	if (data->kind == ctf2301)
+		/*
+		 * The CTF2301 PWM rate is fixed; the LM63 frequency
+		 * divider register does not exist on this part.
+		 */
+		return -EOPNOTSUPP;
+
 	struct i2c_client *client = data->client;
 	unsigned long val, pfr_fast, pfr_slow, err_fast, err_slow, pfr;
 	u8 config_fan;
@@ -720,7 +803,7 @@ static ssize_t set_temp8(struct device *dev, struct device_attribute *devattr,
 		temp = TEMP8_TO_REG(val);
 		break;
 	default:	/* lookup table */
-		reg = LM63_REG_LUT_TEMP(nr - 3);
+		reg = lm63_reg_lut_temp(data->kind, nr - 3);
 		temp = lut_temp_to_reg(data, val);
 	}
 	err = i2c_smbus_write_byte_data(client, reg, temp);
@@ -1445,6 +1528,47 @@ static int lm63_init_client(struct lm63_data *data)
 		data->lut_size = 12;
 		break;
 	}
+
+	if (data->kind == ctf2301) {
+		/*
+		 * The CTF2301 boots in full-speed force-on mode. Put it in
+		 * manual PWM mode with a moderate duty so the board boots
+		 * quiet instead of roaring until user-space fan control
+		 * (e.g. fancontrol) takes over; ~29% of the 6-bit duty
+		 * scale is the validated quiet-but-audible default on the
+		 * CoM260. The chip can NAK everything for a while after
+		 * power-up, so verify by read-back and retry, and never
+		 * fail the probe: a dead chip still leaves the hwmon
+		 * device attached.
+		 *
+		 * The chip lookup table lives at 0x60 (not the LM63-family
+		 * 0x50) but its automatic mode is not reachable through
+		 * the known register interface, so it is left untouched.
+		 */
+		int i;
+
+		for (i = 0; i < 10; i++) {
+			i2c_smbus_write_byte_data(client,
+						  CTF2301_REG_CONFIG_FAN,
+						  CTF2301_CFG_FAN_MANUAL);
+			i2c_smbus_write_byte_data(client,
+						  CTF2301_REG_PWM_VALUE,
+						  CTF2301_PWM_DEFAULT);
+			i2c_smbus_write_byte_data(client, LM63_REG_CONVRATE, 4);
+			ret = i2c_smbus_read_byte_data(client,
+						       CTF2301_REG_PWM_VALUE);
+			if (ret == CTF2301_PWM_DEFAULT)
+				break;
+			msleep(50);
+		}
+		if (ret == CTF2301_PWM_DEFAULT)
+			data->config_fan |= CTF2301_CFG_FAN_MANUAL;
+		else
+			dev_warn(dev,
+				 "CTF2301 init incomplete (PWM reg 0x4c = 0x%02x)\n",
+				 (unsigned)ret & 0xff);
+	}
+
 	ret = i2c_smbus_read_byte_data(client, LM63_REG_CONVRATE);
 	if (ret < 0)
 		return ret;
