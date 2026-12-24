@@ -50,6 +50,7 @@ struct spacemit_drm_private {
 	struct dpu_clk_context clk_ctx;
 	struct reset_control_bulk_data pipe_resets[5];
 	int irq_online;
+	bool gpu_linked;
 };
 
 extern struct drm_driver spacemit_drm_drv;

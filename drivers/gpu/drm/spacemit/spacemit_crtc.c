@@ -6,6 +6,7 @@
 
 #include <drm/drm_print.h>
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_modeset_helper.h>
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_plane_helper.h>
@@ -658,6 +659,9 @@ const struct component_master_ops spacemit_drm_master_ops = {
 	.unbind = spacemit_drm_master_unbind,
 };
 
+static void spacemit_dpu_ensure_gpu_link(struct device *dev,
+					 struct spacemit_drm_private *priv);
+
 static int spacemit_dpu_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -680,6 +684,14 @@ static int spacemit_dpu_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	priv->dev = dev;
 	dev_set_drvdata(dev, priv);
+
+	/*
+	 * Take the GPU ordering link as early as possible so runtime PM
+	 * cannot power the GPU down while this DPU scans out of its
+	 * buffers. No-op when the GPU module is not loaded yet; the
+	 * first suspend retries.
+	 */
+	spacemit_dpu_ensure_gpu_link(dev, priv);
 
 	/* The match data is shared const; the MMIO mapping is per-instance. */
 	hwdev_template = device_get_match_data(dev);
@@ -781,6 +793,72 @@ static const struct of_device_id dpu_match_table[] = {
 };
 MODULE_DEVICE_TABLE(of, dpu_match_table);
 
+/*
+ * The display scans out of buffers the GPU may have rendered into, so
+ * the GPU must not lose power while the DPU is up. The GPU is an
+ * out-of-tree loadable module, so the link is created from the DPU
+ * probe when the GPU is already there, and retried on the first
+ * suspend when it loaded later; without the GPU driver the DPU still
+ * works standalone and no link is created.
+ */
+static void spacemit_dpu_ensure_gpu_link(struct device *dev,
+					 struct spacemit_drm_private *priv)
+{
+	struct device_node *np;
+	struct platform_device *gpu_pdev;
+
+	if (!priv || priv->gpu_linked)
+		return;
+
+	/*
+	 * There is more than one DPU instance, each with its own private
+	 * state, so the created-once flag lives per instance.
+	 */
+	np = of_find_compatible_node(NULL, NULL, "spacemit,k3-gpu");
+	if (!np)
+		return;
+	gpu_pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!gpu_pdev)
+		return;
+
+	if (device_link_add(dev, &gpu_pdev->dev,
+			    DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS))
+		priv->gpu_linked = true;
+	else
+		dev_warn(dev, "failed to add device link to the GPU\n");
+	put_device(&gpu_pdev->dev);
+}
+
+static int spacemit_dpu_suspend(struct device *dev)
+{
+	struct spacemit_drm_private *priv = dev_get_drvdata(dev);
+	struct drm_device *drm_dev =
+		(priv && priv->a_crtc) ? priv->a_crtc->crtc.dev : NULL;
+
+	spacemit_dpu_ensure_gpu_link(dev, priv);
+
+	if (!drm_dev)
+		return 0;
+
+	return drm_mode_config_helper_suspend(drm_dev);
+}
+
+static int spacemit_dpu_resume(struct device *dev)
+{
+	struct spacemit_drm_private *priv = dev_get_drvdata(dev);
+	struct drm_device *drm_dev =
+		(priv && priv->a_crtc) ? priv->a_crtc->crtc.dev : NULL;
+
+	if (!drm_dev)
+		return 0;
+
+	return drm_mode_config_helper_resume(drm_dev);
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(spacemit_dpu_pm_ops,
+				spacemit_dpu_suspend, spacemit_dpu_resume);
+
 static struct platform_driver spacemit_dpu_driver = {
 	.probe = spacemit_dpu_probe,
 	.remove = spacemit_dpu_remove,
@@ -788,6 +866,7 @@ static struct platform_driver spacemit_dpu_driver = {
 	.driver = {
 		.name = "spacemit-dpu-drv",
 		.of_match_table = dpu_match_table,
+		.pm = pm_sleep_ptr(&spacemit_dpu_pm_ops),
 		.suppress_bind_attrs = true,
 	},
 };
