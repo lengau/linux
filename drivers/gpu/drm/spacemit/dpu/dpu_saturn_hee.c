@@ -113,10 +113,10 @@ void saturn_hee_cfg_ready(struct spacemit_crtc *a_crtc,
 	regmap_write(hwdev->regmap,
 		     DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_STS,
 		     saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id));
+	a_crtc->ur_mask_armed = true;
 	saturn_enable_irq_mask(a_crtc, true,
 		DPU_INT_BASE_ADDR + DPU_ONLINE_IRQ_MSK,
 		saturn_hee_get_irq_bit(INT_UNDERRUN, a_crtc->dev_id));
-	a_crtc->ur_mask_armed = true;
 	dpu_write(hwdev, DPU_CTL_REG, base, both_cfg_rdy, 1);
 }
 
