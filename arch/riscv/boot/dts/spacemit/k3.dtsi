@@ -819,9 +819,47 @@
 	 * hangs and DVFS voltage scaling are resolved. Boot frequencies on
 	 * k3-pico-itx and k3-com260 are unverified.
 	 */
+	/*
+	 * Update 2026-12-24: the tables now carry additional low-frequency
+	 * bins (exact divider steps of the pinned boot frequencies) so
+	 * cpufreq can scale without the parent switching noted above.
+	 * k3.dtsi is shared across K3 boards, so these bins are available
+	 * on every board; no voltage info is provided (the clock-only
+	 * cpufreq path does not consume cpu-supply).
+	 */
 	cluster0_opp_table: opp-table-cluster0 {
 		compatible = "operating-points-v2";
 		opp-shared;
+
+		opp-250000000 {
+			opp-hz = /bits/ 64 <250000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-333333333 {
+			opp-hz = /bits/ 64 <333333333>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-666666667 {
+			opp-hz = /bits/ 64 <666666667>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-1000000000 {
+			opp-hz = /bits/ 64 <1000000000>;
+			clock-latency-ns = <200000>;
+		};
 
 		opp-2000000000 {
 			opp-hz = /bits/ 64 <2000000000>;
@@ -833,6 +871,36 @@
 		compatible = "operating-points-v2";
 		opp-shared;
 
+		opp-250000000 {
+			opp-hz = /bits/ 64 <250000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-333333333 {
+			opp-hz = /bits/ 64 <333333333>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-666666667 {
+			opp-hz = /bits/ 64 <666666667>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-1000000000 {
+			opp-hz = /bits/ 64 <1000000000>;
+			clock-latency-ns = <200000>;
+		};
+
 		opp-2000000000 {
 			opp-hz = /bits/ 64 <2000000000>;
 			clock-latency-ns = <200000>;
@@ -843,6 +911,36 @@
 		compatible = "operating-points-v2";
 		opp-shared;
 
+		opp-225000000 {
+			opp-hz = /bits/ 64 <225000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-300000000 {
+			opp-hz = /bits/ 64 <300000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-360000000 {
+			opp-hz = /bits/ 64 <360000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-450000000 {
+			opp-hz = /bits/ 64 <450000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-600000000 {
+			opp-hz = /bits/ 64 <600000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-900000000 {
+			opp-hz = /bits/ 64 <900000000>;
+			clock-latency-ns = <200000>;
+		};
+
 		opp-1800000000 {
 			opp-hz = /bits/ 64 <1800000000>;
 			clock-latency-ns = <200000>;
@@ -852,6 +950,36 @@
 	cluster3_opp_table: opp-table-cluster3 {
 		compatible = "operating-points-v2";
 		opp-shared;
+
+		opp-225000000 {
+			opp-hz = /bits/ 64 <225000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-300000000 {
+			opp-hz = /bits/ 64 <300000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-360000000 {
+			opp-hz = /bits/ 64 <360000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-450000000 {
+			opp-hz = /bits/ 64 <450000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-600000000 {
+			opp-hz = /bits/ 64 <600000000>;
+			clock-latency-ns = <200000>;
+		};
+
+		opp-900000000 {
+			opp-hz = /bits/ 64 <900000000>;
+			clock-latency-ns = <200000>;
+		};
 
 		opp-1800000000 {
 			opp-hz = /bits/ 64 <1800000000>;
