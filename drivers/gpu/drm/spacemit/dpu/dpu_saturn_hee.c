@@ -149,8 +149,8 @@ static void saturn_init_tmg(struct spacemit_crtc *a_crtc)
 		dpu_write(hwdev, TMG_REG, base, background_r, 0);
 		dpu_write(hwdev, TMG_REG, base, background_g, 0x0);
 		dpu_write(hwdev, TMG_REG, base, background_b, 0xff);
-		dpu_write(hwdev, TMG_REG, base, eof_1st_ln_dly_num, vfp - 7);
-		dpu_write(hwdev, TMG_REG, base, eof_2nd_ln_dly_num, vfp - 6);
+		dpu_write(hwdev, TMG_REG, base, eof_1st_ln_dly_num, vfp > 7 ? vfp - 7 : 0);
+		dpu_write(hwdev, TMG_REG, base, eof_2nd_ln_dly_num, vfp > 6 ? vfp - 6 : 0);
 		dpu_write(hwdev, TMG_REG, base, split_en, 0);
 		dpu_write(hwdev, TMG_REG, base, cmd_screen, 0);
 		dpu_write(hwdev, TMG_REG, base, cmd_wait_en, 0);
