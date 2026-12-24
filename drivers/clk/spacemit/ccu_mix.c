@@ -102,19 +102,28 @@ static unsigned long
 ccu_mix_calc_best_rate(struct clk_hw *hw, unsigned long rate,
 		       struct clk_hw **best_parent,
 		       unsigned long *best_parent_rate,
-		       u32 *div_val)
+		       u32 *div_val, unsigned long *best)
 {
 	struct ccu_mix *mix = hw_to_ccu_mix(hw);
 	unsigned int parent_num = clk_hw_get_num_parents(hw);
 	struct ccu_div_config *div = &mix->div;
 	u32 div_max = 1 << div->width;
 	unsigned long best_rate = 0;
+	bool no_reparent = clk_hw_get_flags(hw) & CLK_SET_RATE_NO_REPARENT;
+	struct clk_hw *cur_parent = no_reparent ? clk_hw_get_parent(hw) : NULL;
+
+	*best = 0;
+
+	if (no_reparent && !cur_parent)
+		return -EINVAL;
 
 	for (int i = 0; i < parent_num; i++) {
 		struct clk_hw *parent = clk_hw_get_parent_by_index(hw, i);
 		unsigned long parent_rate;
 
 		if (!parent)
+			continue;
+		if (no_reparent && parent != cur_parent)
 			continue;
 
 		parent_rate = clk_hw_get_rate(parent);
@@ -136,16 +145,21 @@ ccu_mix_calc_best_rate(struct clk_hw *hw, unsigned long rate,
 		}
 	}
 
-	return best_rate;
+	*best = best_rate;
+
+	return 0;
 }
 
 static int ccu_mix_determine_rate(struct clk_hw *hw,
 				  struct clk_rate_request *req)
 {
-	req->rate = ccu_mix_calc_best_rate(hw, req->rate,
-					   &req->best_parent_hw,
-					   &req->best_parent_rate,
-					   NULL);
+	int ret;
+
+	ret = ccu_mix_calc_best_rate(hw, req->rate, &req->best_parent_hw,
+				     &req->best_parent_rate, NULL, &req->rate);
+	if (ret)
+		return ret;
+
 	return 0;
 }
 
@@ -155,9 +169,13 @@ static int ccu_mix_set_rate(struct clk_hw *hw, unsigned long rate,
 	struct ccu_mix *mix = hw_to_ccu_mix(hw);
 	struct ccu_common *common = &mix->common;
 	struct ccu_div_config *div = &mix->div;
+	unsigned long best;
 	u32 current_div, target_div, mask;
+	int ret;
 
-	ccu_mix_calc_best_rate(hw, rate, NULL, NULL, &target_div);
+	ret = ccu_mix_calc_best_rate(hw, rate, NULL, NULL, &target_div, &best);
+	if (ret)
+		return ret;
 
 	current_div = ccu_read(common, ctrl) >> div->shift;
 	current_div &= (1 << div->width) - 1;
