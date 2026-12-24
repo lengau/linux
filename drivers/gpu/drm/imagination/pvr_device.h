@@ -175,6 +175,7 @@ struct pvr_device {
 	 * procedure.
 	 */
 	struct reset_control *reset;
+	struct regmap *apmu;
 
 	/** @pwrseq: Pointer to a power sequencer, if one is used. */
 	struct pwrseq_desc *pwrseq;
