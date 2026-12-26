@@ -31,6 +31,15 @@ EXPORT_SYMBOL_GPL(riscv_v_vsize);
 
 int riscv_v_setup_vsize(void)
 {
+#ifdef CONFIG_SPACEMIT_HMP
+	/*
+	 * The vector context size of X100 is 32*32=1024,
+	 * and the vector context size of A100 is 128*32=4096,
+	 * so, config to 4096, it will be ok for both X100 and A100.
+	 */
+	riscv_v_vsize = 4096;
+	return 0;
+#else
 	unsigned long this_vsize;
 
 	/*
@@ -62,6 +71,7 @@ int riscv_v_setup_vsize(void)
 #endif
 
 	return 0;
+#endif /* CONFIG_SPACEMIT_HMP */
 }
 
 void __init riscv_v_setup_ctx_cache(void)
