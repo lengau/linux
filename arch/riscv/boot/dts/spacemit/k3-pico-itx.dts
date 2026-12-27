@@ -421,3 +421,7 @@
 	pinctrl-0 = <&dp1_1_cfg>;
 	status = "okay";
 };
+
+&gpu {
+	status = "okay";
+};
