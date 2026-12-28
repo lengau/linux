@@ -12,6 +12,13 @@ maintainers:
   - Luigi Santivetti <luigi.santivetti@imgtec.com>
 
 properties:
+  spacemit,apmu:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: |
+      SpacemiT K3 only. Phandle to the APMU system controller syscon.
+      The driver uses it for the GPU power-domain power-on workaround
+      (the RPMI power-domain driver misreports the GPU domain as ON at
+      boot). If absent, the workaround is skipped.
   compatible:
     oneOf:
       - items:
@@ -93,6 +100,9 @@ properties:
   dma-coherent: true
 
   resets:
+    maxItems: 1
+
+  reset-names:
     maxItems: 1
 
 required:
@@ -185,6 +195,20 @@ allOf:
         power-domain-names: false
       required:
         - power-domains
+
+  # The APMU syscon power workaround is SpacemiT K3-only; reject the
+  # property on every other compatible.
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: spacemit,k3-gpu
+    then:
+      properties:
+        spacemit,apmu: true
+    else:
+      properties:
+        spacemit,apmu: false
 
 examples:
   - |
