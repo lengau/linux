@@ -20,8 +20,10 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
+#include <linux/mfd/syscon.h>
 #include <linux/pm_runtime.h>
 #include <linux/pwrseq/consumer.h>
+#include <linux/regmap.h>
 #include <linux/reset.h>
 #include <linux/timer.h>
 #include <linux/types.h>
@@ -261,6 +263,7 @@ static int pvr_power_init_manual(struct pvr_device *pvr_dev)
 {
 	struct drm_device *drm_dev = from_pvr_device(pvr_dev);
 	struct reset_control *reset;
+	int ret;
 
 	reset = devm_reset_control_get_optional_exclusive(drm_dev->dev, NULL);
 	if (IS_ERR(reset))
@@ -269,29 +272,63 @@ static int pvr_power_init_manual(struct pvr_device *pvr_dev)
 
 	pvr_dev->reset = reset;
 
+	pvr_dev->apmu = syscon_regmap_lookup_by_phandle(drm_dev->dev->of_node,
+						     "spacemit,apmu");
+	if (IS_ERR(pvr_dev->apmu)) {
+		ret = PTR_ERR(pvr_dev->apmu);
+		if (ret == -EPROBE_DEFER)
+			return ret;
+		if (ret != -ENODEV && ret != -ENOENT)
+			dev_warn(drm_dev->dev,
+				 "failed to look up APMU syscon (%d); GPU power-on workaround disabled\n",
+				 ret);
+		pvr_dev->apmu = NULL;
+	}
+
 	return 0;
 }
 
 static int pvr_power_on_sequence_manual(struct pvr_device *pvr_dev)
 {
-	void __iomem *apmu;
 	int err;
 
 	/* Ensure K3 GPU power domain is enabled when RPMI reports it on at boot */
-	apmu = ioremap(0xd4282800, 0x100);
-	if (apmu) {
-		if (!(readl(apmu + 0xf0) & BIT(8))) {
-			u32 val = readl(apmu + 0xd0);
+	if (pvr_dev->apmu) {
+		u32 val = 0;
+		int ret;
 
-			writel(val | BIT(0) | BIT(4), apmu + 0xd0);
+		/*
+		 * regmap MMIO accessors can fail; powering on with the
+		 * domain unconfirmed is the bus-hang scenario this
+		 * workaround exists to avoid, so bail out instead.
+		 * regmap_read_poll_timeout() may sleep -- this path is
+		 * runtime-PM / workqueue context only.
+		 */
+		ret = regmap_read(pvr_dev->apmu, 0xf0, &val);
+		if (ret) {
+			dev_err(pvr_dev->base.dev,
+				"failed to read GPU power-domain status (%d)\n", ret);
+			return ret;
+		}
+		if (!(val & BIT(8))) {
+			ret = regmap_update_bits(pvr_dev->apmu, 0xd0,
+						 BIT(0) | BIT(4),
+						 BIT(0) | BIT(4));
+			if (ret) {
+				dev_err(pvr_dev->base.dev,
+					"failed to request GPU power domain (%d)\n", ret);
+				return ret;
+			}
 			udelay(300);
-			for (int i = 0; i < 10000; i++) {
-				if (readl(apmu + 0xf0) & BIT(8))
-					break;
-				udelay(5);
+			ret = regmap_read_poll_timeout(pvr_dev->apmu, 0xf0, val,
+						       val & BIT(8), 5, 50000);
+			if (ret || !(val & BIT(8))) {
+				dev_err(pvr_dev->base.dev,
+					"GPU power domain did not come up (%d)\n",
+					ret);
+				return ret ?: -ETIMEDOUT;
 			}
 		}
-		iounmap(apmu);
 	}
 
 	err = clk_prepare_enable(pvr_dev->core_clk);
