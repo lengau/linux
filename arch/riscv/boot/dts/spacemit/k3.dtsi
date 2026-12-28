@@ -2429,7 +2429,8 @@
 		};
 
 		gpu: gpu@cac00000 {
-			compatible = "spacemit,k3-gpu", "img,img-rogue";
+			compatible = "spacemit,k3-gpu", "img,img-bxm-4-64",
+				     "img,img-rogue";
 			reg = <0x0 0xcac00000 0x0 0x80000>;
 			interrupts = <75 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&syscon_apmu CLK_APMU_GPU>;
@@ -2437,6 +2438,7 @@
 			resets = <&syscon_apmu RESET_APMU_GPU>;
 			reset-names = "core";
 			power-domains = <&pmu K3_PMDOMAIN_GPU>;
+			spacemit,apmu = <&syscon_apmu>;
 			operating-points-v2 = <&gpu_opp_table>;
 			assigned-clocks = <&syscon_apmu CLK_APMU_GPU>;
 			assigned-clock-rates = <819200000>;

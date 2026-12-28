@@ -175,6 +175,15 @@ struct pvr_device {
 	 * procedure.
 	 */
 	struct reset_control *reset;
+	/**
+	 * @apmu: APMU syscon regmap for the K3 manual power sequence.
+	 * Only used by pvr_power_on_sequence_manual(); %NULL means the
+	 * APMU workaround is disabled (DT without a "spacemit,apmu"
+	 * phandle, or a failed lookup) and is not an error. The
+	 * workaround polls the power-domain status through regmap, which
+	 * may sleep, so it must only be reached from process context.
+	 */
+	struct regmap *apmu;
 
 	/** @pwrseq: Pointer to a power sequencer, if one is used. */
 	struct pwrseq_desc *pwrseq;
