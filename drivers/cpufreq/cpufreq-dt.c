@@ -24,6 +24,7 @@
 
 #include "cpufreq-dt.h"
 
+#ifndef CONFIG_ARCH_SPACEMIT
 struct private_data {
 	struct list_head node;
 
@@ -33,9 +34,11 @@ struct private_data {
 	bool have_static_opps;
 	int opp_token;
 };
+#endif
 
 static LIST_HEAD(priv_list);
 
+#ifndef CONFIG_ARCH_SPACEMIT
 static struct private_data *cpufreq_dt_find_data(int cpu)
 {
 	struct private_data *priv;
@@ -47,13 +50,57 @@ static struct private_data *cpufreq_dt_find_data(int cpu)
 
 	return NULL;
 }
+#else
+struct private_data *cpufreq_dt_find_data(int cpu)
+{
+	struct private_data *priv;
+
+	list_for_each_entry(priv, &priv_list, node) {
+		if (cpumask_test_cpu(cpu, priv->cpus))
+			return priv;
+	}
+
+	return NULL;
+}
+
+void cpufreq_dt_add_data(struct private_data *priv)
+{
+	list_add(&priv->node, &priv_list);
+}
+#endif
 
 static int set_target(struct cpufreq_policy *policy, unsigned int index)
 {
 	struct private_data *priv = policy->driver_data;
-	unsigned long freq = policy->freq_table[index].frequency;
+	unsigned long freq = policy->freq_table[index].frequency * 1000;
 
-	return dev_pm_opp_set_rate(priv->cpu_dev, freq * 1000);
+	/*
+	 * On SpacemiT K3 the CPU cluster core clocks are pinned to their
+	 * boot parent, so clk_round_rate() reports the current rate and
+	 * dev_pm_opp_set_rate()'s round_rate-driven OPP selection would
+	 * always stay on the current OPP, leaving the cluster regulator
+	 * unchanged. Select the target OPP by its exact frequency
+	 * instead; dev_pm_opp_set_opp() raises the regulator before the
+	 * (no-op) core clock requests on scale-up and lowers it after
+	 * them on scale-down, and the K3 transition notifier reprograms
+	 * the cluster PLL.
+	 */
+	if (IS_ENABLED(CONFIG_ARCH_SPACEMIT) &&
+	    of_machine_is_compatible("spacemit,k3")) {
+		struct dev_pm_opp *opp;
+		int ret;
+
+		opp = dev_pm_opp_find_freq_exact(priv->cpu_dev, freq, true);
+		if (IS_ERR(opp))
+			return PTR_ERR(opp);
+
+		ret = dev_pm_opp_set_opp(priv->cpu_dev, opp);
+		dev_pm_opp_put(opp);
+
+		return ret;
+	}
+
+	return dev_pm_opp_set_rate(priv->cpu_dev, freq);
 }
 
 /*
@@ -279,8 +326,23 @@ static void dt_cpufreq_release(void)
 
 static int dt_cpufreq_probe(struct platform_device *pdev)
 {
-	struct cpufreq_dt_platform_data *data = dev_get_platdata(&pdev->dev);
+	struct cpufreq_dt_platform_data *data;
 	int ret, cpu;
+
+	/*
+	 * On SpacemiT K3 the verification and OPP pre-init must run
+	 * before anything else; its return value decides whether the
+	 * generic driver may bind at all (a board that tripped a safety
+	 * gate must get no policy — the generic fallback would register
+	 * the full runtime OPP table without the "clst" regulator).
+	 */
+	if (of_machine_is_compatible("spacemit,k3")) {
+		ret = spacemit_k3_cpufreq_prepare(&pdev->dev);
+		if (ret)
+			return ret;
+	}
+
+	data = dev_get_platdata(&pdev->dev);
 
 	/* Request resources early so we can return in case of -EPROBE_DEFER */
 	for_each_present_cpu(cpu) {
