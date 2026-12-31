@@ -687,7 +687,12 @@ struct dev_pm_opp *dev_pm_opp_find_freq_exact(struct device *dev,
 		unsigned long freq, bool available)
 {
 	return _find_key_exact(dev, freq, 0, available, _read_freq,
+#ifdef CONFIG_ARCH_SPACEMIT
+			       /* K3 CPU OPP tables carry two clocks */
+			       NULL);
+#else
 			       assert_single_clk);
+#endif
 }
 EXPORT_SYMBOL_GPL(dev_pm_opp_find_freq_exact);
 
@@ -766,7 +771,11 @@ static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
 						   unsigned long *freq)
 {
 	return _opp_table_find_key_ceil(opp_table, freq, 0, true, _read_freq,
+#ifdef CONFIG_ARCH_SPACEMIT
+					NULL);
+#else
 					assert_single_clk);
+#endif
 }
 
 /**
@@ -790,7 +799,12 @@ static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
 struct dev_pm_opp *dev_pm_opp_find_freq_ceil(struct device *dev,
 					     unsigned long *freq)
 {
-	return _find_key_ceil(dev, freq, 0, true, _read_freq, assert_single_clk);
+	return _find_key_ceil(dev, freq, 0, true, _read_freq,
+#ifdef CONFIG_ARCH_SPACEMIT
+			      NULL);
+#else
+			      assert_single_clk);
+#endif
 }
 EXPORT_SYMBOL_GPL(dev_pm_opp_find_freq_ceil);
 
@@ -1587,8 +1601,55 @@ static struct opp_table *_update_opp_table_clk(struct device *dev,
 	 * Return early if we don't need to get clk or we have already done it
 	 * earlier.
 	 */
-	if (!getclk || IS_ERR(opp_table) || !IS_ERR(opp_table->clk) ||
-	    opp_table->clks)
+	if (IS_ERR(opp_table) || !getclk)
+		return opp_table;
+
+	if (opp_table->clks && opp_table->np) {
+		/*
+		 * The driver attached named clks via set_config() before the
+		 * OF table was parsed. The OF node's clock list is
+		 * authoritative for row width: if it declares a wider set
+		 * than the table carries, swap in the full OF clock set so
+		 * the opp-hz rows match clk_count.
+		 */
+		int nclk = of_count_phandle_with_args(opp_table->np, "clocks",
+						      "#clock-cells");
+
+		if (nclk > 1 && nclk != opp_table->clk_count) {
+			int i;
+
+			for (i = 0; i < opp_table->clk_count; i++)
+				clk_put(opp_table->clks[i]);
+			kfree(opp_table->clks);
+			opp_table->clks = kmalloc_objs(*opp_table->clks, nclk,
+						       GFP_KERNEL);
+			if (!opp_table->clks) {
+				dev_pm_opp_put_opp_table(opp_table);
+				return ERR_PTR(-ENOMEM);
+			}
+
+			for (i = 0; i < nclk; i++) {
+				struct clk *c = of_clk_get(opp_table->np, i);
+
+				if (IS_ERR(c)) {
+					while (--i >= 0)
+						clk_put(opp_table->clks[i]);
+					kfree(opp_table->clks);
+					opp_table->clks = NULL;
+					ret = dev_err_probe(dev, PTR_ERR(c),
+							   "%s: re-fetching OF clock %d\n",
+							   __func__, i);
+					dev_pm_opp_put_opp_table(opp_table);
+					return ERR_PTR(ret);
+				}
+				opp_table->clks[i] = c;
+			}
+			opp_table->clk_count = nclk;
+			return opp_table;
+		}
+	}
+
+	if (!IS_ERR(opp_table->clk) || opp_table->clks)
 		return opp_table;
 
 	/*
@@ -1606,6 +1667,53 @@ static struct opp_table *_update_opp_table_clk(struct device *dev,
 	 * NULL for such devices, instead of holding an ERR_PTR(-ENOENT) that
 	 * consumers must remember to special-case.
 	 */
+	/*
+	 * Multi-clock OF tables (e.g. SpacemiT K3 CPU clusters, whose OPP
+	 * table node lists the two cluster PLLs and two pll_src muxes)
+	 * declare their clock set in the table node itself. Derive
+	 * clk_count from the node and fetch the clocks from OF instead of
+	 * downgrading to the single-clock default, which would truncate
+	 * opp-hz parsing for such tables.
+	 */
+	if (opp_table->np) {
+		int nclk = of_count_phandle_with_args(opp_table->np,
+						      "clocks",
+						      "#clock-cells");
+
+		if (nclk > 1) {
+			int i;
+
+			opp_table->clks = kmalloc_objs(*opp_table->clks,
+						       nclk, GFP_KERNEL);
+			if (!opp_table->clks) {
+				dev_pm_opp_put_opp_table(opp_table);
+				return ERR_PTR(-ENOMEM);
+			}
+
+			for (i = 0; i < nclk; i++) {
+				struct clk *c = of_clk_get(opp_table->np, i);
+
+				if (IS_ERR(c)) {
+					while (--i >= 0)
+						clk_put(opp_table->clks[i]);
+					kfree(opp_table->clks);
+					opp_table->clks = NULL;
+					ret = dev_err_probe(dev, PTR_ERR(c),
+							   "%s: fetching OF clock %d\n",
+							   __func__, i);
+					dev_pm_opp_put_opp_table(opp_table);
+					return ERR_PTR(ret);
+				}
+				opp_table->clks[i] = c;
+			}
+
+			if (opp_table->clks) {
+				opp_table->clk_count = nclk;
+				return opp_table;
+			}
+		}
+	}
+
 	opp_table->clk = clk_get_optional(dev, NULL);
 
 	if (IS_ERR(opp_table->clk)) {

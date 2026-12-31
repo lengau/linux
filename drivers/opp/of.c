@@ -732,8 +732,8 @@ static int _read_rate(struct dev_pm_opp *new_opp, struct opp_table *opp_table,
 
 	count = prop->length / sizeof(u64);
 	if (opp_table->clk_count != count) {
-		pr_err("%s: Count mismatch between opp-hz and clk_count (%d %d)\n",
-		       __func__, count, opp_table->clk_count);
+		pr_err("%s: Count mismatch between opp-hz and clk_count (%d %d) table=%pOF\n",
+		       __func__, count, opp_table->clk_count, opp_table->np);
 		return -EINVAL;
 	}
 
