@@ -100,8 +100,11 @@ static void ccu_pll_disable(struct clk_hw *hw)
 }
 
 /*
- * PLLs must be gated before changing rate, which is ensured by
- * flag CLK_SET_RATE_GATE.
+ * PLLs are gated before changing rate when CLK_SET_RATE_GATE is set,
+ * which protects consumers from rate glitches. The CPU cluster PLLs are
+ * flagged without it: they are always prepared (critical CPU core
+ * clocks hang off them), so gating would simply block the cpufreq
+ * notifier from ever reprogramming them, and their rate is changed live.
  */
 static int ccu_pll_set_rate(struct clk_hw *hw, unsigned long rate,
 			    unsigned long parent_rate)
@@ -214,8 +217,11 @@ static void ccu_plla_disable(struct clk_hw *hw)
 }
 
 /*
- * PLLAs must be gated before changing rate, which is ensured by
- * flag CLK_SET_RATE_GATE.
+ * PLLAs are gated before changing rate when CLK_SET_RATE_GATE is set,
+ * which protects consumers from rate glitches. The CPU cluster PLLs are
+ * flagged without it: they are always prepared (critical CPU core
+ * clocks hang off them), so gating would simply block the cpufreq
+ * notifier from ever reprogramming them, and their rate is changed live.
  */
 static int ccu_plla_set_rate(struct clk_hw *hw, unsigned long rate,
 			     unsigned long parent_rate)

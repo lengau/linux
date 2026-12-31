@@ -60,6 +60,24 @@ static unsigned long ccu_div_recalc_rate(struct clk_hw *hw,
 	val = ccu_read(&mix->common, ctrl) >> div->shift;
 	val &= (1 << div->width) - 1;
 
+	if (div->flags & CCU_DIV_VALID_FIRST4_SRC_FLAG) {
+		struct ccu_mux_config *mux = &mix->mux;
+		unsigned int parent_id;
+
+		parent_id = ccu_read(&mix->common, ctrl) >> mux->shift;
+		parent_id &= (1 << mux->width) - 1;
+		if (parent_id >= CCU_DIV_VALID_SRC_MAX)
+			/*
+			 * The divider field is not valid while the mux
+			 * selects one of the direct-PLL sources (>=
+			 * SRC_MAX): the hardware runs at parent_rate with
+			 * an implied /1. Report parent_rate instead of
+			 * decoding the ignored (and possibly stale)
+			 * divider field.
+			 */
+			return parent_rate;
+	}
+
 	return divider_recalc_rate(hw, parent_rate, val, NULL, 0, div->width);
 }
 
@@ -102,7 +120,8 @@ static unsigned long
 ccu_mix_calc_best_rate(struct clk_hw *hw, unsigned long rate,
 		       struct clk_hw **best_parent,
 		       unsigned long *best_parent_rate,
-		       u32 *div_val, unsigned long *best)
+		       u32 *div_val, unsigned long *best,
+		       struct clk_hw *restrict_parent)
 {
 	struct ccu_mix *mix = hw_to_ccu_mix(hw);
 	unsigned int parent_num = clk_hw_get_num_parents(hw);
@@ -120,15 +139,21 @@ ccu_mix_calc_best_rate(struct clk_hw *hw, unsigned long rate,
 	for (int i = 0; i < parent_num; i++) {
 		struct clk_hw *parent = clk_hw_get_parent_by_index(hw, i);
 		unsigned long parent_rate;
+		u32 parent_div_max = div_max;
 
 		if (!parent)
 			continue;
 		if (no_reparent && parent != cur_parent)
 			continue;
+		if (restrict_parent && parent != restrict_parent)
+			continue;
+		if ((div->flags & CCU_DIV_VALID_FIRST4_SRC_FLAG) &&
+		    i >= CCU_DIV_VALID_SRC_MAX)
+			parent_div_max = 1;
 
 		parent_rate = clk_hw_get_rate(parent);
 
-		for (int j = 1; j <= div_max; j++) {
+		for (int j = 1; j <= parent_div_max; j++) {
 			unsigned long tmp = DIV_ROUND_CLOSEST_ULL(parent_rate, j);
 
 			if (abs(tmp - rate) < abs(best_rate - rate)) {
@@ -156,7 +181,8 @@ static int ccu_mix_determine_rate(struct clk_hw *hw,
 	int ret;
 
 	ret = ccu_mix_calc_best_rate(hw, req->rate, &req->best_parent_hw,
-				     &req->best_parent_rate, NULL, &req->rate);
+				     &req->best_parent_rate, NULL, &req->rate,
+				     NULL);
 	if (ret)
 		return ret;
 
@@ -173,9 +199,35 @@ static int ccu_mix_set_rate(struct clk_hw *hw, unsigned long rate,
 	u32 current_div, target_div, mask;
 	int ret;
 
-	ret = ccu_mix_calc_best_rate(hw, rate, NULL, NULL, &target_div, &best);
+	/*
+	 * The clk core has already reparented the mux to the parent
+	 * picked by determine_rate() (and for CLK_SET_RATE_NO_REPARENT
+	 * clocks the mux never moves at all). Restrict the divider
+	 * search to the currently selected parent so the divider
+	 * register is never programmed against a parent which is not
+	 * selected.
+	 */
+	ret = ccu_mix_calc_best_rate(hw, rate, NULL, NULL, &target_div, &best,
+				     clk_hw_get_parent(hw));
 	if (ret)
 		return ret;
+
+	if (div->flags & CCU_DIV_VALID_FIRST4_SRC_FLAG) {
+		struct ccu_mux_config *mux = &mix->mux;
+		u8 cur_mux = (ccu_read(common, ctrl) >> mux->shift) &
+			     ((1 << mux->width) - 1);
+
+		if (cur_mux >= CCU_DIV_VALID_SRC_MAX)
+			/*
+			 * The divider is invalid while a direct-PLL source
+			 * (>= SRC_MAX) is selected: the hardware runs at
+			 * parent_rate with an implied /1. Leave the
+			 * divider field alone, whatever it holds is
+			 * ignored until the mux moves back to a source
+			 * < SRC_MAX.
+			 */
+			return 0;
+	}
 
 	current_div = ccu_read(common, ctrl) >> div->shift;
 	current_div &= (1 << div->width) - 1;
