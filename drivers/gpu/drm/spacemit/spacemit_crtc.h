@@ -75,7 +75,12 @@ struct dpu_mmu_tbl {
  * @aclk: Requested DPU AXI clock rate (Hz).
  * @out_format: Output pixel format register cache.
  * @cl_rdma: Cmdlist register slot for RDMA programming.
- * @flip_done: Set once the DPU has committed the most recent page flip.
+ * @flip_pending: Set when dpu_run() holds the flip's vblank reference,
+ *		   cleared by whichever consumer claims the flip first (first
+ *		   post-commit vsync or the CFG_RDY watchdog); a CRTC disable
+ *		   claims and drops it as well. Readers of this flag take
+ *		   event_lock with IRQs disabled; a holder that leaves IRQs
+ *		   on reintroduces a hardirq deadlock against the vsync ISR.
  * @clocks_on: True while clocks run; MMIO on a gated DPU stalls the bus.
  * @ur_reported: True once an underrun has been logged since the last CFG_RDY.
  * @ur_mask_armed: True while clr_int_sts() may still mask the underrun IRQ.
@@ -97,7 +102,7 @@ struct spacemit_crtc {
 
 	struct cmdlist_regs *cl_rdma;
 
-	bool flip_done;
+	bool flip_pending;
 
 	bool clocks_on;
 
