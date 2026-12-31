@@ -1517,6 +1517,15 @@ pvr_page_table_l2_remove(struct pvr_mmu_op_context *op_ctx)
 
 	pvr_page_table_l2_entry_raw_clear(entry_raw);
 
+	/*
+	 * The level 2 table is persistent and @op_ctx.curr_page.l1_table is
+	 * about to be cleared, so no later sync in this operation would
+	 * cover this write. Sync it now (this also requests an MMU cache
+	 * flush including the page-catalog level), before the level 1 table
+	 * being freed here can be reused.
+	 */
+	pvr_page_table_l2_sync(l2_table);
+
 	l2_table->entries[op_ctx->curr_page.l1_table->parent_idx] = NULL;
 	op_ctx->curr_page.l1_table->parent_idx = PVR_IDX_INVALID;
 	op_ctx->curr_page.l1_table->next_free = op_ctx->unmap.l1_free_tables;
@@ -1579,6 +1588,16 @@ pvr_page_table_l1_remove(struct pvr_mmu_op_context *op_ctx)
 		op_ctx->curr_page.l1_table);
 
 	pvr_page_table_l1_entry_raw_clear(entry_raw);
+
+	/*
+	 * The level 0 table below is about to be freed, and this level 1
+	 * table may be freed as well if it just became empty: no later sync
+	 * in this operation would cover either write (the current-page
+	 * pointers are cleared as part of the cascade). Sync the level 1
+	 * table now, before either page can be reused. The level 0 table
+	 * was synced by the caller when it was emptied.
+	 */
+	pvr_page_table_l1_sync(op_ctx->curr_page.l1_table);
 
 	op_ctx->curr_page.l1_table->entries[op_ctx->curr_page.l0_table->parent_idx] = NULL;
 	op_ctx->curr_page.l0_table->parent_idx = PVR_IDX_INVALID;
@@ -1648,8 +1667,18 @@ pvr_page_table_l0_remove(struct pvr_mmu_op_context *op_ctx)
 
 	if (--op_ctx->curr_page.l0_table->entry_count == 0) {
 		/* Clear the parent L1 page table entry. */
-		if (op_ctx->curr_page.l0_table->parent_idx != PVR_IDX_INVALID)
+		if (op_ctx->curr_page.l0_table->parent_idx != PVR_IDX_INVALID) {
+			/*
+			 * This level 0 table is about to be removed from its
+			 * parent and freed, and the cascade below clears the
+			 * current-page pointers: no later sync in this
+			 * operation would cover the cleared entry. Sync it
+			 * now, before the page can be reused.
+			 */
+			pvr_page_table_l0_sync(op_ctx->curr_page.l0_table);
+
 			pvr_page_table_l1_remove(op_ctx);
+		}
 	}
 }
 
