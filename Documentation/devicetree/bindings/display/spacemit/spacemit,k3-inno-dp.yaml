@@ -16,6 +16,14 @@ description:
   output port drives a panel or a connector.
 
 properties:
+  spacemit,hardwired-panel:
+    type: boolean
+    description:
+      The sink on this controller is the eDP panel soldered onto the
+      board. The connector enumerates as eDP and EDID is read over the
+      DP AUX link, but no panel-edp device is registered on the AUX bus
+      (its probe would touch the controller before the PHY is up and
+      stall the bus).
   compatible:
     const: spacemit,k3-inno-dp
 

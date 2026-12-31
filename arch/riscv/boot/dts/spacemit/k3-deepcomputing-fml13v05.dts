@@ -199,6 +199,13 @@
 };
 
 &edp0 {
+	/*
+	 * The sink is the panel soldered onto the board: classify the
+	 * connector as eDP for userspace (native brightness handling), but
+	 * register no panel-edp on the aux bus -- its probe touches this
+	 * controller before the PHY is up and stalls the bus.
+	 */
+	spacemit,hardwired-panel;
 	pinctrl-names = "default";
 	pinctrl-0 = <&edp0_1_cfg>;
 	status = "okay";

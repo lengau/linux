@@ -200,6 +200,14 @@ struct spacemit_dp_dev {
 	struct drm_bridge *next_bridge;
 
 	bool edp_mode;
+
+	/*
+	 * True when the sink is the panel soldered onto the board: the
+	 * connector classifies as eDP and EDID comes over the DP AUX link,
+	 * but no panel-edp device sits on the aux bus (its probe would touch
+	 * this controller before the PHY is up and stall it).
+	 */
+	bool hardwired_panel;
 	bool use_ext_pixel_clock;
 	int pixel_clock;
 	struct mutex mode_lock;
@@ -1248,7 +1256,7 @@ spacemit_dp_bridge_detect(struct drm_bridge *bridge, struct drm_connector *conne
 	 * joined the chain.
 	 */
 	if (dp->edp_mode) {
-		if (!dp->next_bridge)
+		if (!dp->next_bridge && !dp->hardwired_panel)
 			return connector_status_disconnected;
 		return connector_status_connected;
 	}
@@ -2220,7 +2228,17 @@ static int inno_dp_probe(struct platform_device *pdev)
 
 	/* eDP instances have an aux-bus child node; DP instances do not. */
 	aux_bus_np = of_get_child_by_name(dev->of_node, "aux-bus");
-	dp->edp_mode = !!aux_bus_np;
+
+	/*
+	 * Boards whose eDP sink is soldered onto the board set
+	 * "spacemit,hardwired-panel" instead of an aux-bus child: same
+	 * connector class, but no panel device is registered, so the aux
+	 * bus stays empty and panel-edp is never probed through this
+	 * controller.
+	 */
+	dp->hardwired_panel = of_property_read_bool(dev->of_node,
+						    "spacemit,hardwired-panel");
+	dp->edp_mode = dp->hardwired_panel || !!aux_bus_np;
 	of_node_put(aux_bus_np);
 
 	dp->bridge.of_node = dev->of_node;
@@ -2250,8 +2268,9 @@ static int inno_dp_probe(struct platform_device *pdev)
 		 * drm_bridge_connector_detect() hard-codes CONNECTED for any
 		 * eDP connector and fbdev wedges at bind.
 		 */
-		dp->bridge.ops = DRM_BRIDGE_OP_DETECT | DRM_BRIDGE_OP_EDID |
-				 DRM_BRIDGE_OP_HPD;
+		dp->bridge.ops = DRM_BRIDGE_OP_DETECT | DRM_BRIDGE_OP_EDID;
+		if (!dp->hardwired_panel)
+			dp->bridge.ops |= DRM_BRIDGE_OP_HPD;
 	} else {
 		dp->bridge.type = DRM_MODE_CONNECTOR_DisplayPort;
 		/*
@@ -2326,7 +2345,7 @@ static int inno_dp_probe(struct platform_device *pdev)
 	 * the AUX bus. A DP instance has no aux-bus child and takes the
 	 * -ENODEV path.
 	 */
-	if (dp->edp_mode) {
+	if (dp->edp_mode && !dp->hardwired_panel) {
 		ret = devm_of_dp_aux_populate_bus(&dp->aux,
 						  spacemit_dp_edp_link_panel);
 		if (ret) {
