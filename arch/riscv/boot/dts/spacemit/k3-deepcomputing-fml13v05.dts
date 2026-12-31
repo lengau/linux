@@ -17,6 +17,36 @@
 		serial0 = &uart0;
 	};
 
+	lcd_bl_en: regulator-lcd-bl-en {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd-bl-en";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio K3_GPIO(101) GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm18 0 20000 0>;
+		power-supply = <&lcd_bl_en>;
+		brightness-levels = <0 20 20 20 21 21 21 21 22 22 22 22
+			23 23 23 24 24 24 25 25 25 26 26 27 27 28 28 29
+			29 30 30 31 31 32 32 33 33 34 34 35 36 36 37 38
+			38 39 40 41 41 42 43 44 45 45 46 47 48 49 50 51
+			52 53 54 55 56 57 58 59 60 61 62 63 64 65 67 68
+			69 70 72 73 74 75 77 78 79 81 82 84 85 87 88 90
+			91 93 94 96 98 99 101 103 104 106 108 110 112 113
+			115 117 119 121 123 125 127 129 131 133 135 137 139 141
+			143 145 147 149 152 154 156 158 161 163 165 168 170 173
+			175 178 180 183 186 188 191 194 196 199 202 205 208 210
+			213 216 219 222 225 228 231 234 238 241 244 247 251 255>;
+		default-brightness-level = <128>;
+		status = "okay";
+	};
+
 	chosen {
 		stdout-path = "serial0:115200n8";
 	};
@@ -193,6 +223,12 @@
  * built-in 13.3" eDP panel. Enable both DPUs and their downstream
  * DisplayPort controllers.
  */
+
+&pwm18 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm18_2_cfg>;
+	status = "okay";
+};
 
 &dpu0_crtc0 {
 	status = "okay";
