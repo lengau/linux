@@ -726,6 +726,8 @@
 		pwm18-0-pins {
 			pinmux = <K3_PADCONF(24, 3)>;	/* pwm18 */
 
+			power-source = <3300>;
+
 			bias-pull-up = <0>;
 			drive-strength = <25>;
 		};
@@ -745,6 +747,8 @@
 	pwm18_2_cfg: pwm18-2-cfg {
 		pwm18-2-pins {
 			pinmux = <K3_PADCONF(106, 6)>;	/* pwm18 */
+
+			power-source = <3300>;
 
 			bias-pull-up = <0>;
 			drive-strength = <25>;
