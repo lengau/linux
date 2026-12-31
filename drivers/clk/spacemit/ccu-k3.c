@@ -149,18 +149,28 @@ CCU_PLLA_DEFINE(pll1, pll1_rate_tbl, APBS_PLL1_SWCR1, APBS_PLL1_SWCR2, APBS_PLL1
 		MPMU_POSR, POSR_PLL1_LOCK, CLK_SET_RATE_GATE);
 CCU_PLLA_DEFINE(pll2, pll2_rate_tbl, APBS_PLL2_SWCR1, APBS_PLL2_SWCR2, APBS_PLL2_SWCR3,
 		MPMU_POSR, POSR_PLL2_LOCK, CLK_SET_RATE_GATE);
+/*
+ * PLL3-PLL8 are dedicated to the CPU clusters: their d1/d2 outputs feed
+ * only the CPU cluster core clocks (and the cpu_c{1,3}_pll_src muxes).
+ * The cluster core clocks are CLK_IS_CRITICAL, so these PLLs stay
+ * prepared and enabled at all times; with CLK_SET_RATE_GATE the clk core
+ * would refuse (-EBUSY) the cpufreq notifier's runtime rate changes,
+ * which are the only scaling mechanism (the core clock muxes never move,
+ * see the CPU cluster core clocks above). Reprogrammed live, like the
+ * firmware does.
+ */
 CCU_PLLA_DEFINE(pll3, pll3_rate_tbl, APBS_PLL3_SWCR1, APBS_PLL3_SWCR2, APBS_PLL3_SWCR3,
-		MPMU_POSR, POSR_PLL3_LOCK, CLK_SET_RATE_GATE);
+		MPMU_POSR, POSR_PLL3_LOCK, 0);
 CCU_PLLA_DEFINE(pll4, pll4_rate_tbl, APBS_PLL4_SWCR1, APBS_PLL4_SWCR2, APBS_PLL4_SWCR3,
-		MPMU_POSR, POSR_PLL4_LOCK, CLK_SET_RATE_GATE);
+		MPMU_POSR, POSR_PLL4_LOCK, 0);
 CCU_PLLA_DEFINE(pll5, pll5_rate_tbl, APBS_PLL5_SWCR1, APBS_PLL5_SWCR2, APBS_PLL5_SWCR3,
-		MPMU_POSR, POSR_PLL5_LOCK, CLK_SET_RATE_GATE);
+		MPMU_POSR, POSR_PLL5_LOCK, 0);
 CCU_PLLA_DEFINE(pll6, pll6_rate_tbl, APBS_PLL6_SWCR1, APBS_PLL6_SWCR2, APBS_PLL6_SWCR3,
 		MPMU_POSR, POSR_PLL6_LOCK, CLK_SET_RATE_GATE);
 CCU_PLLA_DEFINE(pll7, pll7_rate_tbl, APBS_PLL7_SWCR1, APBS_PLL7_SWCR2, APBS_PLL7_SWCR3,
 		MPMU_POSR, POSR_PLL7_LOCK, CLK_SET_RATE_GATE);
 CCU_PLLA_DEFINE(pll8, pll8_rate_tbl, APBS_PLL8_SWCR1, APBS_PLL8_SWCR2, APBS_PLL8_SWCR3,
-		MPMU_POSR, POSR_PLL8_LOCK, CLK_SET_RATE_GATE);
+		MPMU_POSR, POSR_PLL8_LOCK, 0);
 
 CCU_FACTOR_GATE_DEFINE(pll1_d2, CCU_PARENT_HW(pll1), APBS_PLL1_SWCR2, BIT(1), 2, 1);
 CCU_FACTOR_GATE_DEFINE(pll1_d3, CCU_PARENT_HW(pll1), APBS_PLL1_SWCR2, BIT(2), 3, 1);
@@ -676,6 +686,25 @@ static const struct clk_parent_data cci550_clk_parents[] = {
 CCU_MUX_DIV_FC_DEFINE(cci550_clk, cci550_clk_parents, APMU_CCI550_CLK_CTRL, 8, 2, BIT(12), 0, 3,
 		      CLK_IS_CRITICAL);
 
+/*
+ * The CPU cluster core clocks feed the running cores directly. Runtime
+ * reparenting of their mux — switching a core clock off the pll*_d1
+ * source the firmware pins it to — is a known hardware hazard on K3: it
+ * froze a whole CPU cluster during earlier bring-up (silent hang inside
+ * the FC poll path). Keep CLK_SET_RATE_NO_REPARENT set so the clk core
+ * can never write the mux field of APMU_CPU_Cx_CLK_CTRL.
+ *
+ * The mux sources are all fixed except the last one: sources 0-3 are
+ * fixed pll1/pll2 divider outputs, sources 4-6 are divided or fixed PLL
+ * outputs (pll{3,4,5,8}_d2, pll1_d2_1228p8, pll2_d2) and only the last
+ * source (source 7: the direct pll{3,4,5,8}_d1 output, or the
+ * cpu_c{1,3}_pll_src mux for clusters 1/3) tracks a reprogrammable
+ * cluster PLL — hence the CCU_DIV_VALID_FIRST4_SRC_FLAG restriction to
+ * a /1 divider for that source. The mux must therefore sit on the last
+ * source at boot for cpufreq (which reprograms the cluster PLL and
+ * never touches this mux) to be able to scale at all; the K3 cpufreq
+ * driver verifies that at probe and refuses to register otherwise.
+ */
 static const struct clk_parent_data cpu_c0_clk_parents[] = {
 	CCU_PARENT_HW(pll1_d3_819p2),
 	CCU_PARENT_HW(pll1_d5_491p52),
@@ -687,7 +716,15 @@ static const struct clk_parent_data cpu_c0_clk_parents[] = {
 	CCU_PARENT_HW(pll3_d1),
 };
 CCU_MUX_DIV_FC_DEFINE(cpu_c0_core_clk, cpu_c0_clk_parents, APMU_CPU_C0_CLK_CTRL,
-		      3, 3, BIT(12), 0, 3, CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT);
+		      3, 3, BIT(12), 0, 3,
+		      CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT |
+		      CCU_DIV_VALID_FIRST4_SRC_FLAG);
+
+static const struct clk_parent_data cpu_c1_pll_src_parents[] = {
+	CCU_PARENT_HW(pll4_d1),
+	CCU_PARENT_HW(pll3_d1),
+};
+CCU_MUX_DEFINE(cpu_c1_pll_src, cpu_c1_pll_src_parents, APMU_CPU_C1_CLK_CTRL, 13, 1, 0);
 
 static const struct clk_parent_data cpu_c1_clk_parents[] = {
 	CCU_PARENT_HW(pll1_d3_819p2),
@@ -697,10 +734,12 @@ static const struct clk_parent_data cpu_c1_clk_parents[] = {
 	CCU_PARENT_HW(pll4_d2),
 	CCU_PARENT_HW(pll1_d2_1228p8),
 	CCU_PARENT_HW(pll2_d2),
-	CCU_PARENT_HW(pll4_d1),
+	CCU_PARENT_HW(cpu_c1_pll_src),
 };
 CCU_MUX_DIV_FC_DEFINE(cpu_c1_core_clk, cpu_c1_clk_parents, APMU_CPU_C1_CLK_CTRL,
-		      3, 3, BIT(12), 0, 3, CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT);
+		      3, 3, BIT(12), 0, 3,
+		      CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT |
+		      CCU_DIV_VALID_FIRST4_SRC_FLAG);
 
 static const struct clk_parent_data cpu_c2_clk_parents[] = {
 	CCU_PARENT_HW(pll1_d3_819p2),
@@ -713,7 +752,15 @@ static const struct clk_parent_data cpu_c2_clk_parents[] = {
 	CCU_PARENT_HW(pll5_d1),
 };
 CCU_MUX_DIV_FC_DEFINE(cpu_c2_core_clk, cpu_c2_clk_parents, APMU_CPU_C2_CLK_CTRL,
-		      3, 3, BIT(12), 0, 3, CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT);
+		      3, 3, BIT(12), 0, 3,
+		      CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT |
+		      CCU_DIV_VALID_FIRST4_SRC_FLAG);
+
+static const struct clk_parent_data cpu_c3_pll_src_parents[] = {
+	CCU_PARENT_HW(pll8_d1),
+	CCU_PARENT_HW(pll5_d1),
+};
+CCU_MUX_DEFINE(cpu_c3_pll_src, cpu_c3_pll_src_parents, APMU_CPU_C3_CLK_CTRL, 13, 1, 0);
 
 static const struct clk_parent_data cpu_c3_clk_parents[] = {
 	CCU_PARENT_HW(pll1_d3_819p2),
@@ -723,10 +770,12 @@ static const struct clk_parent_data cpu_c3_clk_parents[] = {
 	CCU_PARENT_HW(pll8_d2),
 	CCU_PARENT_HW(pll1_d2_1228p8),
 	CCU_PARENT_HW(pll2_d2),
-	CCU_PARENT_HW(pll8_d1),
+	CCU_PARENT_HW(cpu_c3_pll_src),
 };
 CCU_MUX_DIV_FC_DEFINE(cpu_c3_core_clk, cpu_c3_clk_parents, APMU_CPU_C3_CLK_CTRL,
-		      3, 3, BIT(12), 0, 3, CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT);
+		      3, 3, BIT(12), 0, 3,
+		      CLK_IS_CRITICAL | CLK_SET_RATE_NO_REPARENT |
+		      CCU_DIV_VALID_FIRST4_SRC_FLAG);
 
 static const struct clk_parent_data ccic2phy_parents[] = {
 	CCU_PARENT_HW(pll1_d24_102p4),
@@ -1446,6 +1495,8 @@ static const struct spacemit_ccu_data k3_ccu_apbc_data = {
 static struct clk_hw *k3_ccu_apmu_hws[] = {
 	[CLK_APMU_AXICLK]		= &axi_clk.common.hw,
 	[CLK_APMU_CCI550]		= &cci550_clk.common.hw,
+	[CLK_APMU_CPU_C1_PLL_SRC]	= &cpu_c1_pll_src.common.hw,
+	[CLK_APMU_CPU_C3_PLL_SRC]	= &cpu_c3_pll_src.common.hw,
 	[CLK_APMU_CPU_C0_CORE]		= &cpu_c0_core_clk.common.hw,
 	[CLK_APMU_CPU_C1_CORE]		= &cpu_c1_core_clk.common.hw,
 	[CLK_APMU_CPU_C2_CORE]		= &cpu_c2_core_clk.common.hw,
