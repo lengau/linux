@@ -133,6 +133,7 @@ static void spacemit_crtc_atomic_disable(struct drm_crtc *crtc,
 {
 	struct spacemit_crtc *a_crtc = to_spacemit_crtc(crtc);
 	struct drm_device *drm = a_crtc->crtc.dev;
+	bool flip_pending = false;
 	int idx;
 
 	if (!drm_dev_enter(drm, &idx))
@@ -166,7 +167,23 @@ static void spacemit_crtc_atomic_disable(struct drm_crtc *crtc,
 		drm_crtc_send_vblank_event(crtc, crtc->state->event);
 		crtc->state->event = NULL;
 	}
+
+	/*
+	 * Both flip consumers (vsync IRQ via the MMIO gate above, watchdog)
+	 * are disarmed by the time we get here, so claiming under the same
+	 * lock cannot race anyone. A still-pending flip owns a vblank
+	 * reference from dpu_run(); drop it here so disable is not left
+	 * holding it. The smp_load_acquire pairs with dpu_run()'s release
+	 * store of the flag.
+	 */
+	if (smp_load_acquire(&a_crtc->flip_pending)) {
+		a_crtc->flip_pending = false;
+		flip_pending = true;
+	}
 	spin_unlock_irq(&drm->event_lock);
+
+	if (flip_pending)
+		drm_crtc_vblank_put(crtc);
 
 	drm_dev_exit(idx);
 }

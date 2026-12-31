@@ -259,13 +259,28 @@ void spacemit_cfg_rdy_timer_handler(struct timer_list *t)
 	struct drm_device *drm = crtc->dev;
 	struct drm_pending_vblank_event *event;
 	unsigned long flags;
+	bool pending;
 
 	drm_err_ratelimited(drm, "CFG_RDY handshake timeout\n");
 	trace_saturn_ctrl_cfg_ready_timer(a_crtc->dev_id);
 
-	a_crtc->flip_done = true;
-
+	/*
+	 * Claim the flip the same way the vsync ISR does: whichever consumer
+	 * wins the event_lock sends the pending event and releases the flip's
+	 * vblank reference; without a shared claim a timeout racing the vsync
+	 * would put twice. Unlike the vsync path this handler also sends an
+	 * armed event when the claim fails: that covers commits whose
+	 * vblank_get() failed (vblank off), which armed an event without
+	 * taking a reference, and whose delivery is still owed or the commit
+	 * tail would wait on a flip that can never complete. A stale handler
+	 * may also claim the next commit's pending flip after a re-arm; that
+	 * stays balanced (one get, one put) and only delivers the event one
+	 * frame early.
+	 */
 	spin_lock_irqsave(&drm->event_lock, flags);
+	/* acquire pairs with dpu_run()'s release store of flip_pending */
+	pending = smp_load_acquire(&a_crtc->flip_pending);
+	a_crtc->flip_pending = false;
 	event = crtc->state->event;
 	if (event) {
 		crtc->state->event = NULL;
@@ -273,7 +288,9 @@ void spacemit_cfg_rdy_timer_handler(struct timer_list *t)
 	}
 	spin_unlock_irqrestore(&drm->event_lock, flags);
 
-	drm_crtc_vblank_put(crtc);
+	/* A consumed flip carries no reference to put. */
+	if (pending)
+		drm_crtc_vblank_put(crtc);
 }
 
 static void saturn_ctrl_cfg_ready(struct spacemit_crtc *a_crtc, bool enable)
@@ -331,35 +348,43 @@ static void dpu_uninit(struct spacemit_crtc *a_crtc)
 	hwdev->irq_enable(a_crtc, false);
 }
 
-static inline void dpu_isr_vblank(struct spacemit_crtc *a_crtc, bool *flip)
+static inline void dpu_isr_vblank(struct spacemit_crtc *a_crtc)
 {
 	struct drm_crtc *crtc = &a_crtc->crtc;
 	struct drm_device *drm = crtc->dev;
 	struct drm_pending_vblank_event *event;
+	unsigned long flags;
+	bool pending;
 
 	drm_crtc_handle_vblank(crtc);
 
-	if (*flip)
-		return;
-	*flip = true;
-
 	/*
-	 * event_lock serialises this against the commit arming
-	 * crtc->state->event.
+	 * Claim the flip under event_lock, which also serialises against the
+	 * CFG_RDY watchdog and the commit arming crtc->state->event. Claiming
+	 * decides at most one consumer, so the flip's vblank reference is put
+	 * exactly once. Idle vsyncs claim nothing and must not put. The send
+	 * stays under event_lock (drm_send_event_helper() requires it), the
+	 * put runs after unlocking.
 	 */
-	spin_lock(&drm->event_lock);
-	event = crtc->state->event;
-	if (event) {
-		/*
-		 * Consume it exactly once, even against a concurrent
-		 * commit_hw_done().
-		 */
+	spin_lock_irqsave(&drm->event_lock, flags);
+	/* acquire pairs with dpu_run()'s release store of flip_pending */
+	pending = smp_load_acquire(&a_crtc->flip_pending);
+	a_crtc->flip_pending = false;
+	if (pending) {
+		event = crtc->state->event;
 		crtc->state->event = NULL;
-		drm_crtc_send_vblank_event(crtc, event);
+		/*
+		 * A commit with no armed event is normal: legacy cursor
+		 * updates skip the atomic helper's dummy-event synthesis
+		 * (drm_crtc_send_vblank_event() would deref it).
+		 */
+		if (event)
+			drm_crtc_send_vblank_event(crtc, event);
 	}
-	spin_unlock(&drm->event_lock);
+	spin_unlock_irqrestore(&drm->event_lock, flags);
 
-	drm_crtc_vblank_put(crtc);
+	if (pending)
+		drm_crtc_vblank_put(crtc);
 }
 
 u32 saturn_conf_dpuctrl_rdma(struct spacemit_crtc *a_crtc)
@@ -404,11 +429,13 @@ static u32 dpu_online_isr(struct spacemit_crtc *a_crtc)
 		hwdev->clr_int_sts(a_crtc, irq_bit, dev_id);
 		trace_dpu_isr_status("cfg_rdy_clr", irq_raw & irq_bit);
 		/*
-		 * A fired watchdog already sent the event and put this flip's
-		 * vblank reference; re-arming the vsync path would put twice.
+		 * Kill the watchdog: the handshake completed. Do not touch
+		 * flip_pending here. A config latch can lag a frame (e.g.
+		 * after an underrun); clearing the flag after the first
+		 * post-commit vsync already consumed the flip's reference
+		 * left an armed consumer that would put on a zero refcount.
 		 */
-		if (timer_delete(&a_crtc->cfg_rdy_timer))
-			a_crtc->flip_done = false;
+		timer_delete(&a_crtc->cfg_rdy_timer);
 		a_crtc->ur_reported = false;
 		if (hwdev->enable_cfg_irq)
 			hwdev->enable_cfg_irq(a_crtc, hwdev, false);
@@ -417,7 +444,7 @@ static u32 dpu_online_isr(struct spacemit_crtc *a_crtc)
 	if (irq_raw & irq_bit) {
 		hwdev->clr_int_sts(a_crtc, irq_bit, dev_id);
 		trace_dpu_isr_status("vsync", irq_raw & irq_bit);
-		dpu_isr_vblank(a_crtc, &a_crtc->flip_done);
+		dpu_isr_vblank(a_crtc);
 	}
 	irq_bit = hwdev->get_irq_bit(INT_REST, dev_id) | irq_ur_bit;
 	if (irq_raw & irq_bit)
@@ -441,7 +468,16 @@ static void dpu_run(struct drm_crtc *crtc,
 	/* flush all config register writes before CFG_RDY is raised */
 	mb();
 
-	drm_crtc_vblank_get(crtc);
+	/*
+	 * The reference taken here is released by whichever consumer claims
+	 * the flip first: the first post-commit vsync, or the CFG_RDY
+	 * watchdog. The publish barrier below orders the vblank reference's
+	 * refcount bump before the flag store, so a claimer can never put a
+	 * reference whose get it has not observed.
+	 */
+	if (!drm_crtc_vblank_get(crtc))
+		/* release pairs with dpu_isr_vblank()'s smp_load_acquire */
+		smp_store_release(&a_crtc->flip_pending, true);
 	if (hwdev->enable_cfg_irq)
 		hwdev->enable_cfg_irq(a_crtc, hwdev, true);
 
